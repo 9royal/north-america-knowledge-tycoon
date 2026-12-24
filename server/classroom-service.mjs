@@ -586,7 +586,7 @@ export async function handleApi(request, env, bank, options = {}) {
     if (path === '/api/me' && method === 'GET') {
       const id = request.headers.get('oai-authenticated-user-id')?.trim();
       return json(id ? { ok: true, authenticated: true, user: { id, displayName: '教師' },
-        ...(env?.RECESS_TEACHER_EMAIL?.trim() ? { teacher: recessTeacherAllowed(request, env) } : {})
+        ...((env?.TEACHER_ALLOWED_EMAILS || env?.RECESS_TEACHER_EMAIL)?.trim() ? { teacher: recessTeacherAllowed(request, env) } : {})
       } : { ok: true, authenticated: false });
     }
     if (/^\/api\/(?:teacher\/)?recess(?:\/|$)/.test(path)) {

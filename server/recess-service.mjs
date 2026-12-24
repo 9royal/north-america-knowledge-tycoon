@@ -6,8 +6,8 @@ const validInt = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= ma
 export function recessTeacherAllowed(request, env) {
   const id = request.headers.get('oai-authenticated-user-id')?.trim();
   const email = request.headers.get('oai-authenticated-user-email')?.trim().toLowerCase();
-  const owner = env?.RECESS_TEACHER_EMAIL?.trim().toLowerCase();
-  return Boolean(id && owner && email === owner);
+  const owners = String(env?.TEACHER_ALLOWED_EMAILS || env?.RECESS_TEACHER_EMAIL || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+  return Boolean(id && email && owners.includes(email));
 }
 
 async function ticketKey(env, fail) {
@@ -136,7 +136,7 @@ export async function handleRecess(request, env, bank, api) {
   const allowed = recessTeacherAllowed(request, env);
   if (path.startsWith('/api/teacher/')) {
     if (!request.headers.get('oai-authenticated-user-id')?.trim()) fail(401, 'teacher_auth_required', '請先登入教師帳號。');
-    if (!env?.RECESS_TEACHER_EMAIL?.trim()) fail(503, 'teacher_configuration', '下課紀錄的教師權限尚未完成設定。');
+    if (!(env?.TEACHER_ALLOWED_EMAILS || env?.RECESS_TEACHER_EMAIL)?.trim()) fail(503, 'teacher_configuration', '下課紀錄的教師權限尚未完成設定。');
     if (!allowed) fail(403, 'teacher_forbidden', '這個帳號沒有查看下課紀錄的權限。');
   }
   if (method === 'GET' && path === '/api/recess/status') return json({ ok: true, canImport: allowed });

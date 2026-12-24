@@ -49,3 +49,5 @@ yarn-error.log*
 .openai/hosting.json
 *.key
 *.p12
+
+/dist-pages/

@@ -57,6 +57,7 @@
     window.NARecessPanel.close();
     $('workspace').hidden = true; $('authPanel').hidden = false; $('loadingPanel').hidden = true; $('signinTop').hidden = false; $('identity').hidden = true;
     if ($('studentDialog').open) $('studentDialog').close();
+    window.NAGoogleLogin?.authenticated(false);
   }
   async function request(path, options = {}) {
     const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 15000);
@@ -455,10 +456,10 @@
       state.authenticated = true;
       state.recessAllowed = data.teacher;
       $('identity').textContent = data.user?.displayName || '教師';
-      $('identity').hidden = false; $('signinTop').hidden = true;
+      $('identity').hidden = false; $('signinTop').hidden = true; window.NAGoogleLogin?.authenticated(true);
       $('loadingPanel').hidden = $('authPanel').hidden = true;
       await switchPanel();
-    } catch (error) { $('loadingPanel').hidden = true; if (!state.authenticated) $('authPanel').hidden = false; reportError(error); }
+    } catch (error) { $('loadingPanel').hidden = true; if (!state.authenticated) { $('authPanel').hidden = false; window.NAGoogleLogin?.authenticated(false); } reportError(error); }
   }
   renderClassPicker();
   $('roomTitle').addEventListener('input', () => { state.titleTouched = true; }); $('createForm').addEventListener('submit', createRoom); $('createGroupCount').addEventListener('input', renderGroupEstimate);

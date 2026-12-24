@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>教師控制室｜北美知識大亨</title>
-  <link rel="stylesheet" href="./teacher.css?v=0.13.6">
+  <link rel="stylesheet" href="./teacher.css?v=0.15.4">
   <link rel="stylesheet" href="./honors.css?v=0.15.3">
   <link rel="stylesheet" href="./recess.css?v=0.15.1">
   <link rel="stylesheet" href="/game/background-music.css?v=0.13.5">
@@ -14,12 +14,13 @@
   <script src="./recess.js?v=0.15.1" defer></script>
   <script src="/game/asset-honors.js?v=0.15.3" defer></script>
   <script src="./honors.js?v=0.15.3" defer></script>
-  <script src="./teacher.js?v=0.15.3" defer></script>
+  <script src="./login.js?v=0.15.4" defer></script>
+  <script src="./teacher.js?v=0.15.4" defer></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/game/index.html"><span class="brand-mark" aria-hidden="true">NA</span><span>北美知識大亨<small>跟著湯姆與哈克探索北美</small></span></a>
-    <div class="top-actions"><span class="teacher-label">教師控制室</span><div id="teacherMusicControls"></div><span id="identity" hidden></span><a id="signinTop" class="button button-light" href="/teacher/" target="_top">教師登入</a></div>
+    <div class="top-actions"><span class="teacher-label">教師控制室</span><div id="teacherMusicControls"></div><span id="identity" hidden></span><a id="signinTop" class="button button-light" href="/teacher/" target="_top">教師登入</a><button id="signOut" class="button button-light" type="button" hidden>登出</button></div>
   </header>
   <main>
     <nav id="teacherTabs" aria-label="教師管理">
@@ -32,7 +33,7 @@
     </section>
     <div id="notice" class="notice" role="alert" hidden><p id="noticeText"></p><button id="retry" class="button button-small" type="button">重新連線</button><button id="dismissNotice" class="plain-button" type="button" aria-label="關閉提示">×</button></div>
     <section id="loadingPanel" class="empty-panel"><span class="spinner" aria-hidden="true"></span><h2>正在確認教師身分</h2><p>連線後會載入你的場次。</p></section>
-    <section id="authPanel" class="empty-panel" hidden><div class="small-dice" aria-hidden="true">••</div><h2>登入後，準備全班的冒險。</h2><p>建立場次、隨機分組、查看作答進度與匯出紀錄。</p><a class="button button-gold" href="/teacher/" target="_top">重新驗證教師身分</a></section>
+    <section id="authPanel" class="empty-panel" hidden><div class="small-dice" aria-hidden="true">••</div><h2>登入後，準備全班的冒險。</h2><p>建立場次、隨機分組、查看作答進度與匯出紀錄。</p><div id="googleLoginButton" class="google-login-button"></div><p id="googleLoginStatus" role="status" aria-live="polite">正在準備登入。</p><button id="googleLoginRetry" class="plain-button" type="button" hidden>重新載入登入</button><a class="sr-only" href="/teacher/" target="_top">重新驗證教師身分</a></section>
     <section id="recessPanel" hidden aria-labelledby="recessTitle">
       <div class="recess-heading">
         <div><p class="eyebrow">READING LOG</p><h1 id="recessTitle">下課集點紀錄</h1>
