@@ -15,6 +15,8 @@ const graph=[
   ['classroom','server/classroom-service.mjs'],
   ['bank','server/question-bank.json'],
   ['google','server/google-identity.mjs'],
+  ['schema','server/schema.json'],
+  ['settings','server/database-settings.mjs'],
   ['entry','functions/api/[[path]].js'],
 ];
 const vars=new Map(graph.map(([id,path])=>[resolve(ROOT,path),id]));

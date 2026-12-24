@@ -103,7 +103,7 @@ test('session expires, is origin-bound, and account removed from allowlist immed
 test('logout clears session and challenge; missing configuration or same secret fail closed',async()=>{
   const f=fixture(),s=await f.session();
   const response=await f.auth('/api/auth/logout',{method:'POST',cookie:s.cookie});
-  assert.equal(response.status,200);assert.equal(response.headers.getSetCookie().length,2);
+  assert.equal(response.status,200);assert.equal(response.headers.getSetCookie().length,4);
   assert.ok(response.headers.getSetCookie().every(v=>v.includes('Max-Age=0')));
   for(const env of [{TEACHER_SESSION_SECRET:''},{TEACHER_SESSION_SECRET:DEFAULT.CLASSROOM_SECRET},{TEACHER_SHARED_ID:''},{TEACHER_ALLOWED_EMAILS:''}]){
     const invalid=fixture(env);assert.equal((await invalid.auth('/api/auth/config')).status,503);
@@ -136,4 +136,22 @@ test('approved two teachers share existing rooms, student credentials remain val
   const me=await api('/api/me',{cookie:b.cookie},rotated);assert.equal(me.data.teacher,true);
   const persisted=await DB.prepare('SELECT teacher_id FROM classroom_rooms WHERE id=?').bind(room.id).first();
   assert.equal(persisted.teacher_id,DEFAULT.TEACHER_SHARED_ID);
+});
+
+test('historical hashed allowlist is authoritative and authenticates original session only on its origin',async()=>{
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(validEmail));
+  const hashes=Buffer.from(digest).toString('hex');
+  const f=fixture({TEACHER_EMAIL_SHA256:hashes,TEACHER_ALLOWED_EMAILS:sharedEmail});
+  const modern=await f.session();
+  assert.equal((await f.verify('/api/me',{cookie:modern.cookie})).headers.get('oai-authenticated-user-id'),DEFAULT.TEACHER_SHARED_ID);
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(DEFAULT.CLASSROOM_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  async function old(email,exp=TIME+3600000){
+    const body=btoa(JSON.stringify({email,exp}));
+    const sig=Buffer.from(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode('teacher-v1:'+ORIGIN+':'+CLIENT+':'+body))).toString('base64');
+    return '__Host-naTeacher='+body+'.'+sig;
+  }
+  const cookie=await old(validEmail);
+  assert.equal((await f.verify('/api/me',{cookie})).headers.get('oai-authenticated-user-id'),DEFAULT.TEACHER_SHARED_ID);
+  for(const opts of [{cookie:await old(sharedEmail)},{cookie:await old(validEmail,TIME-1)},{cookie,host:'https://other.example'},{cookie,method:'POST',origin:'https://other.example'},{cookie:cookie+'x'}])
+    assert.equal((await f.verify('/api/me',opts)).headers.get('oai-authenticated-user-id'),null);
 });

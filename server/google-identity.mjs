@@ -5,6 +5,8 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const GOOGLE_JWKS = 'https://www.googleapis.com/oauth2/v3/certs';
 const SESSION = '__Host-na_teacher_v2';
+const LEGACY_SESSION = '__Host-naTeacher';
+const LEGACY_NONCE = '__Host-naNonce';
 const CHALLENGE = '__Host-na_google_nonce_v2';
 const MAX_BODY = 16384;
 const NONCE_SECONDS = 300;
@@ -20,8 +22,9 @@ function config(env) {
   const secret=env?.TEACHER_SESSION_SECRET;
   const style=env?.TEACHER_ID_STYLE || 'google-sub';
   const emails=allowedTeacherEmails(env);
+  const emailHashes=String(env?.TEACHER_EMAIL_SHA256||'').split(',').map(s=>s.trim().toLowerCase()).filter(s=>/^[a-f0-9]{64}$/.test(s));
   const sharedId=String(env?.TEACHER_SHARED_ID||'').trim();
-  return /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(clientId) && typeof secret==='string' && secret.length>=32 && secret!==env.CLASSROOM_SECRET && ID_STYLES.has(style) && (style!=='shared'||/^[A-Za-z0-9._:-]{1,256}$/.test(sharedId)) && emails.length ? {clientId,secret,style,sharedId,emails} : null;
+  return /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(clientId) && typeof secret==='string' && secret.length>=32 && secret!==env.CLASSROOM_SECRET && ID_STYLES.has(style) && (style!=='shared'||/^[A-Za-z0-9._:-]{1,256}$/.test(sharedId)) && (emails.length||emailHashes.length) ? {clientId,secret,style,sharedId,emails,emailHashes} : null;
 }
 function base64url(bytes) { return btoa(String.fromCharCode(...bytes)).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_'); }
 function unbase64url(part) {
@@ -63,10 +66,21 @@ async function boundedJson(request){
   finally {reader.releaseLock();}
   return JSON.parse(decoder.decode(data.subarray(0,len)));
 }
-function validEmail(claim,cfg){
+async function isAllowed(email,cfg){
+  if(typeof email!=='string'||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return false;
+  email=email.toLowerCase();
+  // A configured hash list takes precedence over any raw legacy allowlist.
+  if(cfg.emailHashes?.length){
+    const digest=await crypto.subtle.digest('SHA-256',encoder.encode(email));
+    const hex=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+    return cfg.emailHashes.includes(hex);
+  }
+  return cfg.emails.includes(email);
+}
+async function validEmail(claim,cfg){
   if(claim.email_verified!==true||typeof claim.email!=='string')return false;
   const email=claim.email.toLowerCase();
-  if(!cfg.emails.includes(email))return false;
+  if(!await isAllowed(email,cfg))return false;
   // For a non-Gmail address Google is authoritative only for a hosted account.
   const domain=email.split('@')[1];
   return domain==='gmail.com'||domain==='googlemail.com'||claim.hd===domain;
@@ -94,7 +108,7 @@ export async function verifyGoogleIdToken(token,cfg,nonce,now,fetcher=globalThis
     !Number.isSafeInteger(claim.iat)||claim.iat>now+60||claim.iat<now-3600||
     (claim.nbf!=null&&(!Number.isSafeInteger(claim.nbf)||claim.nbf>now+60))||
     typeof claim.sub!=='string'||! /^[A-Za-z0-9._-]{1,128}$/.test(claim.sub)||claim.nonce!==nonce||
-    !validEmail(claim,cfg))throw Error('claims');
+    !await validEmail(claim,cfg))throw Error('claims');
   const keys=await googleKeys(head.kid,fetcher,now);
   const jwk=keys?.find(k=>k.kid===head.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'));
   if(!jwk)throw Error('key');
@@ -122,7 +136,7 @@ export async function handleGoogleAuth(request,env,options={}){
     return json({ok:true,clientId:cfg.clientId,nonce},200,[cookieLine(CHALLENGE,sealed,NONCE_SECONDS)]);
   }
   if(!sameOriginPost(request))return err(403,'origin_forbidden','登入來源不符。');
-  if(path==='/api/auth/logout')return json({ok:true},200,[clean(SESSION),clean(CHALLENGE)]);
+  if(path==='/api/auth/logout')return json({ok:true},200,[clean(SESSION),clean(CHALLENGE),clean(LEGACY_SESSION),clean(LEGACY_NONCE)]);
   if(path!=='/api/auth/google')return err(404,'not_found','找不到登入操作。');
   try{
     const challenge=await unseal(cookie(request,CHALLENGE),cfg,'challenge',url.origin,now);
@@ -133,6 +147,24 @@ export async function handleGoogleAuth(request,env,options={}){
     return json({ok:true},200,[cookieLine(SESSION,session,SESSION_SECONDS),clean(CHALLENGE)]);
   }catch{return err(401,'google_login_failed','Google 身分驗證失敗，或此帳號沒有教師權限。請重新登入。',[clean(CHALLENGE)]);}
 }
+// Accept a still-valid v0.15.2 cookie signed by the original D1 key, on its
+// original host, for a currently authorized teacher. No token exchange needed.
+async function legacySession(request,env,cfg,now){
+  try{
+    if(cfg.style!=='shared'||typeof env.CLASSROOM_SECRET!=='string')return null;
+    const token=cookie(request,LEGACY_SESSION);
+    if(!token||token.length>4096)return null;
+    const parts=token.split('.');
+    if(parts.length!==2||!parts.every(p=>/^[A-Za-z0-9+/]+={0,2}$/.test(p)))return null;
+    const [body,sig]=parts;
+    const signature=Uint8Array.from(atob(sig),c=>c.charCodeAt(0));
+    if(!await crypto.subtle.verify('HMAC',await hmacKey(env.CLASSROOM_SECRET,'verify'),signature,
+      encoder.encode('teacher-v1:'+originOf(request)+':'+cfg.clientId+':'+body)))return null;
+    const value=JSON.parse(atob(body));
+    if(!Number.isSafeInteger(value.exp)||value.exp<=now*1000||value.exp>(now+SESSION_SECONDS+60)*1000||!await isAllowed(value.email,cfg))return null;
+    return {email:value.email.toLowerCase()};
+  }catch{return null;}
+}
 export async function verifiedGoogleTeacherRequest(request,env,options={}){
   const headers=new Headers(request.headers);
   // Remove every visitor-supplied platform identity header, even for student routes.
@@ -142,9 +174,15 @@ export async function verifiedGoogleTeacherRequest(request,env,options={}){
   // same-origin POSTs. Reject cross-origin teacher actions before applying identity.
   if(cfg&&(request.method==='GET'||sameOriginPost(request))){
     const value=await unseal(cookie(request,SESSION),cfg,'session',originOf(request),now);
-    if(value&&value.style===cfg.style&&value.sharedId===cfg.sharedId&&typeof value.sub==='string'&&typeof value.email==='string'&&cfg.emails.includes(value.email)){
+    if(value&&value.style===cfg.style&&value.sharedId===cfg.sharedId&&typeof value.sub==='string'&&typeof value.email==='string'&&await isAllowed(value.email,cfg)){
       headers.set('oai-authenticated-user-id',teacherId(value,cfg));
       headers.set('oai-authenticated-user-email',value.email);
+    }else {
+      const legacy=await legacySession(request,env,cfg,now);
+      if(legacy){
+        headers.set('oai-authenticated-user-id',cfg.sharedId);
+        headers.set('oai-authenticated-user-email',legacy.email);
+      }
     }
   }
   return new Request(request,{headers});

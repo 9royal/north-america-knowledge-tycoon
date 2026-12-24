@@ -24,8 +24,11 @@ test('verified Access JWT supplies identity; wrong audience fails closed', async
 test('Pages API entry rejects forged teacher identity with a D1 binding',async()=>{
  const {onRequest}=await import('../functions/api/[[path]].js');
  const headers={'oai-authenticated-user-id':'admin','oai-authenticated-user-email':'teacher@example.test'};
- const context={env:{...env,DB:{prepare(){throw Error('unexpected access')}}},request:new Request(url,{headers})};
+ const {SQLiteD1}=await import('./helpers/sqlite-d1.mjs');
+ const db=new SQLiteD1();
+ const context={env:{...env,DB:db,ALLOW_EMPTY_DB_INIT:'true'},request:new Request(url,{headers})};
  assert.equal((await onRequest(context)).status,401);
  context.request=new Request(new URL('/api/me',url),{headers});
  assert.equal((await (await onRequest(context)).json()).authenticated,false);
+ db.close();
 });
