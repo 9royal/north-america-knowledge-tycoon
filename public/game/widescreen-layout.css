@@ -1,0 +1,176 @@
+/* Final layout layer. The 1280 x 720 board remains proportional and uncropped. */
+body.widescreenGame { background: #103e50; }
+.widescreenGame main { width: 100%; max-width: none; padding: 12px 16px 8px; }
+.widescreenGame main > header { min-height: 64px; flex-wrap: nowrap; padding: 0 2px 10px; border-bottom: 1px solid #60909b66; }
+.widescreenGame h1 { font-size: clamp(22px, 2.1vw, 34px); letter-spacing: .02em; }
+.widescreenGame main > header > div > small { display: block; font-size: 14px; line-height: 1.5; }
+.widescreenGame .gameHeaderTools { flex-wrap: nowrap; }
+.widescreenGame .gameHeaderTools > small { display: none; }
+.widescreenGame #gameFeedbackActions { flex-wrap: nowrap; gap: 8px; }
+.widescreenGame #gameFeedbackActions .naMusic [role=status] { max-width: 12em; }
+.widescreenGame.onlineClassroom #gameFeedbackActions .naMusic { display: none; }
+.gameShell { display: grid; grid-template-columns: 196px minmax(0, 1fr) 210px; gap: 14px; padding-top: 12px; }
+.gameSide { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.gameSideLeft { background: #153f4f; border: 1px solid #557c8170; border-radius: 18px; padding: 12px; }
+.playerOverview { display: flex; align-items: center; gap: 10px; padding: 6px 0 10px; border-bottom: 1px solid #52747e; }
+.playerOverview img { width: 66px; height: 94px; object-fit: contain; filter: drop-shadow(0 6px 4px #082a3a70); }
+.playerOverview > div { min-width: 0; }
+.playerOverview strong { display: block; color: #fff1bd; font-size: 25px; line-height: 1.4; }
+.sideEyebrow { display: block; color: #bbd6d9; font-size: 14px; line-height: 1.5; font-weight: 600; }
+.widescreenGame #levels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin: 0; }
+.widescreenGame #identityLabel { font-size: 18px; line-height: 1.45; color: #fff5d7; }
+.widescreenGame #bandLabel { font-size: 14px; }
+.widescreenGame #levels button { width: 100%; min-height: 42px; padding: 8px; font-size: 14px; }
+.widescreenGame #levels button:disabled { display: none; }
+.widescreenGame #flashPointPanel { margin: 4px 0 0; padding: 10px; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.widescreenGame .flashPointStat { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.widescreenGame .flashPointStat > strong { font-size: 28px; }
+.widescreenGame #flashPointNote { grid-column: auto; font-size: 14px; }
+.widescreenGame #levels .recessSync { margin: 0; max-width: none; width: 100%; grid-template-columns: minmax(0, 1fr); padding: 10px; }
+.widescreenGame #recessCloudPoints { font-size: 18px; }
+.widescreenGame #recessSyncNote { font-size: 14px; }
+.widescreenGame #levels .recessSync button { grid-area: auto; }
+.widescreenGame #teamPanel { margin: 0; padding: 0; background: none; border: 0; box-shadow: none; min-height: 0; }
+.widescreenGame .teamHeading { display: block; }
+.widescreenGame #roomBadge { display: block; font-size: 14px; line-height: 1.65; color: #bad5d7; overflow-wrap: anywhere; }
+.widescreenGame #teamName { font-size: 18px; margin: 5px 0 8px; }
+.widescreenGame #personalProgress { font-size: 14px; text-align: left; line-height: 1.7; }
+.widescreenGame #personalAbility { display: block; margin: 12px 0; padding: 10px; }
+.widescreenGame #personalAbility strong, .widescreenGame #personalAbility span { display: block; font-size: 14px; line-height: 1.65; }
+.widescreenGame #personalAbility span { margin-top: 4px; }
+.widescreenGame #teamMembers { display: grid; grid-template-columns: minmax(0,1fr); gap: 7px; margin: 10px 0 0; }
+.widescreenGame #teamMembers li { font-size: 14px; padding: 8px; gap: 4px 6px; }
+.widescreenGame #teamMembers li small { flex: 1 0 100%; font-size: 14px; line-height: 1.6; }
+.widescreenGame .memberAbility { font-size: 14px; }
+.boardRegion { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; gap: 10px; }
+.boardHeading { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 3px 4px 0; color: #d5e5df; }
+.boardEyebrow { font-size: 15px; font-weight: 750; }
+.boardLegend { font-size: 14px; white-space: nowrap; color: #f2d393; }
+.boardSurface { min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; border-radius: 18px; background: #16495b; }
+#gameShell #stage { margin: 0; min-width: 0; max-width: 100%; width: min(100cqw, 177.777778cqh); height: auto; aspect-ratio: 16 / 9; border-radius: 15px; box-shadow: 0 10px 30px #041e2c55; }
+#gameShell #board { width: 100%; height: 100%; aspect-ratio: 16 / 9; }
+.boardLocation { padding: 10px 14px; border: 1px solid #76969c77; border-radius: 12px; background: #184b60; }
+#gameShell #hud { position: static; margin: 0; max-width: none; font-size: 16px; line-height: 1.55; padding: 0; background: transparent; color: #eef4df; }
+.gameSideRight { padding: 0; }
+.widescreenGame .teamTurnRow { display: block; padding: 12px; border-radius: 13px; background: #ffe8ad; border: 1px solid #ebc26b; }
+.widescreenGame #turnNotice { display: block; font-size: 16px; line-height: 1.6; color: #263e43; }
+.widescreenGame #refreshClass { width: 100%; margin-top: 8px; }
+.actionRailBody { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.diceDock { position: relative; min-height: 164px; border: 1px solid #729595; border-radius: 17px; background: radial-gradient(ellipse at center, #397184, #1d4b5b); box-shadow: inset 0 0 20px #0a3543; }
+.diceDock > .sideEyebrow { position: absolute; top: 12px; left: 14px; font-size: 14px; color: #d3e5e4; }
+#diceDock #dice { position: absolute; top: 56px; left: calc(50% - 8px); right: auto; scale: .82; transform-origin: top left; }
+#diceDock #classDice { position: absolute; left: 50%; right: auto; top: 88px; gap: 17px; scale: 1; transform: translate(-50%,-50%) scale(.73); transform-origin: center; }
+#diceDock #result { top: auto; right: 10px; left: 10px; bottom: 9px; font-size: 15px; line-height: 1.3; padding: 5px 8px; }
+.widescreenGame #vehicleBar { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 12px; margin: 0; width: 100%; }
+.widescreenGame .wallet { min-width: 0; gap: 10px; }
+.widescreenGame #coinBalance { font-size: 32px; }
+.widescreenGame .wallet small { font-size: 14px; line-height: 1.5; }
+.widescreenGame .vehicleName { min-width: 0; font-size: 17px; border-top: 1px solid #577c8477; padding-top: 10px; }
+.widescreenGame .diceSelection { display: block; flex: none; width: 100%; order: initial; }
+.widescreenGame .diceSelection > span { display: block; font-size: 14px; margin: 0 0 8px; }
+.widescreenGame #diceOptions { display: flex; gap: 7px; }
+.widescreenGame #diceOptions button { width: 48px; min-height: 46px; font-size: 18px; }
+.widescreenGame #garageButton { width: 100%; margin: 0; font-size: 16px; min-height: 46px; padding: 9px; }
+.quickChallenge { border: 1px solid #739598; border-radius: 14px; background: #1c4b5a; padding: 14px; display: grid; gap: 8px; }
+.quickChallenge strong { color: #ffe6ad; font-size: 18px; line-height: 1.55; }
+.quickChallenge > span:last-child { font-size: 14px; color: #d4e8e8; line-height: 1.55; }
+.widescreenGame .controls { display: flex; flex-direction: column; align-items: stretch; gap: 9px; width: 100%; max-width: none; margin: auto 0 0; }
+.widescreenGame .controls .chars { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); min-width: 0; width: 100%; gap: 7px; margin-top: 8px; }
+.widescreenGame .controls .char { font-size: 14px; min-height: 68px; padding: 5px; }
+.widescreenGame .controls .char img { height: 44px; }
+.characterChooser { width: 100%; font-size: 14px; color: #d4e9e7; }
+.characterChooser summary { cursor: pointer; min-height: 42px; padding: 11px 10px; border: 1px solid #70959b; border-radius: 9px; }
+.widescreenGame.onlineClassroom .characterChooser { display: none; }
+#gameShell #roll { width: 100%; min-width: 0; min-height: 64px; font-size: 22px; padding: 14px 6px; background: #ffbc58; color: #153945; border: 2px solid #ffdfa0; box-shadow: 0 4px 0 #946028; }
+#gameShell #roll:disabled { box-shadow: none; font-size: 18px; }
+#gameShell #finishClass, #gameShell #reset { min-height: 44px; width: 100%; padding: 8px; font-size: 14px; background: #284f5e; color: #dcebea; border: 1px solid #6c8c95; }
+.widescreenGame #summary { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 9px; margin: 0; padding: 12px; }
+.widescreenGame #summary > * { flex: 0 0 auto; min-width: 0; }
+.widescreenGame #summary strong { font-size: 19px; }
+.widescreenGame #summaryText { min-width: 0; font-size: 14px; line-height: 1.6; }
+.widescreenGame #summary button { font-size: 16px; min-height: 44px; padding: 8px; }
+.widescreenGame #saveStatus { margin: 0; min-height: 0; font-size: 14px; line-height: 1.5; text-align: left; }
+.widescreenGame main > footer { margin: 0; padding-top: 5px; font-size: 14px; min-height: 26px; }
+.widescreenGame main > footer .teacherEntry { font-size: 14px; padding: 3px 7px; min-height: 28px; }
+
+@media (min-width: 1180px) and (min-height: 620px) {
+  .widescreenGame main { height: 100dvh; display: grid; grid-template-rows: auto minmax(0,1fr) auto; overflow: hidden; }
+  .gameShell { min-height: 0; }
+  .gameSideLeft { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #7ca2a5 transparent; }
+  .gameSideRight { min-height: 0; }
+  .actionRailBody { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #7ca2a5 transparent; padding-bottom: 4px; }
+  .diceDock { flex-shrink: 0; }
+  .gameSideRight > .controls, .gameSideRight > .teamTurnRow, .gameSideRight > #saveStatus { flex-shrink: 0; }
+  .gameSideRight > #summary { max-height: 35%; overflow-y: auto; flex-shrink: 0; }
+  /* After two challenges, replace the idle dice with the result and next-player action. */
+  .gameSideRight:has(> #summary:not([hidden])) > .actionRailBody { display: none; }
+  .gameSideRight:has(> #summary:not([hidden])) > #summary { max-height: none; flex: 0 1 auto; }
+  .gameSideRight:has(> #summary:not([hidden])) > .controls { order: 1; }
+  .gameSideRight:has(> #summary:not([hidden])) > #saveStatus { order: 2; }
+  .gameSideRight:has(> #summary:not([hidden])) #roll,
+  .gameSideRight:has(> #summary:not([hidden])) .characterChooser { display: none; }
+}
+@media (min-width: 1180px) and (min-height: 620px) and (max-height: 820px) {
+  .gameSideRight, .actionRailBody { gap: 9px; }
+  .widescreenGame .teamTurnRow { padding: 10px; }
+  .widescreenGame #turnNotice { font-size: 15px; line-height: 1.45; }
+  .diceDock { min-height: 124px; }
+  .diceDock > .sideEyebrow { top: 8px; }
+  #diceDock #classDice { top: 69px; transform: translate(-50%,-50%) scale(.63); }
+  #diceDock #dice { top: 40px; scale: .65; }
+  #diceDock #result { bottom: 5px; font-size: 14px; padding: 3px 6px; }
+  .widescreenGame #vehicleBar { padding: 10px; gap: 8px; }
+  .widescreenGame .vehicleName { padding-top: 6px; font-size: 16px; }
+  .widescreenGame .diceSelection > span { margin-bottom: 5px; }
+  .widescreenGame #garageButton { min-height: 42px; padding: 8px; }
+  #gameShell #roll { min-height: 58px; }
+  .widescreenGame #saveStatus { font-size: 14px; }
+}
+@media (min-width: 1600px) {
+  .gameShell { grid-template-columns: 226px minmax(0,1fr) 240px; gap: 18px; }
+  .gameSideLeft { padding: 15px; }
+  .playerOverview img { width: 78px; height: 112px; }
+  .widescreenGame #identityLabel { font-size: 21px; }
+  .widescreenGame #personalAbility strong, .widescreenGame #personalAbility span, .widescreenGame #teamMembers li small { font-size: 16px; }
+  .widescreenGame #turnNotice { font-size: 18px; }
+  .diceDock { min-height: 182px; }
+  #diceDock #classDice { top: 98px; transform: translate(-50%,-50%) scale(.82); }
+  .widescreenGame #vehicleBar { padding: 16px; gap: 15px; }
+}
+/* Tablet uses the whole first row for the board. It must not squeeze a board between three rails. */
+@media (max-width: 1179px), (max-height: 619px) {
+  .gameShell { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .boardRegion { grid-column: 1/-1; grid-row: 1; }
+  .boardSurface { container-type: normal; }
+  #gameShell #stage { width: 100%; }
+  .gameSideLeft, .gameSideRight { min-height: 0; }
+  .gameSideRight .actionRailBody { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: start; }
+  .widescreenGame main > header { flex-wrap: wrap; }
+  .widescreenGame .gameHeaderTools, .widescreenGame #gameFeedbackActions { flex-wrap: wrap; }
+  .widescreenGame .controls { margin-top: 0; }
+}
+@media (max-width: 700px) {
+  .widescreenGame main { padding: 8px; }
+  .gameShell { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; }
+  .boardRegion { order: 0; }
+  .gameSideRight { order: 1; }
+  .gameSideLeft { order: 2; }
+  .boardHeading { display: none; }
+  .boardLocation { padding: 8px 10px; }
+  #gameShell #hud { font-size: 14px; }
+  .widescreenGame main > header > div > small { font-size: 14px; }
+  .widescreenGame #gameFeedbackActions { gap: 5px; }
+  .widescreenGame #gameFeedbackActions .naMusic [role=status] { max-width: none; }
+  .widescreenGame #gameCharacterVoiceReplay { padding: 8px 10px; font-size: 14px; }
+  .widescreenGame #naSoundToggle { min-width: 0; padding: 8px 10px; font-size: 14px; }
+  .gameSideRight .actionRailBody { gap: 10px; }
+  .playerOverview { justify-content: center; }
+  .widescreenGame #levels { grid-template-columns: 1fr 1fr; align-items: start; }
+  .widescreenGame #identityLabel, .widescreenGame #bandLabel, .widescreenGame #flashPointPanel, .widescreenGame #levels .recessSync { grid-column: 1/-1; }
+  .widescreenGame #flashPointPanel { grid-template-columns: 1fr 1fr; }
+  .widescreenGame #flashPointNote { grid-column: 1/-1; }
+  .widescreenGame #teamMembers { grid-template-columns: 1fr 1fr; }
+  .widescreenGame main > footer { margin-top: 8px; }
+  .widescreenGame #diceOptions { flex-wrap: wrap; }
+  .widescreenGame #diceOptions button { flex: 0 0 44px; }
+}

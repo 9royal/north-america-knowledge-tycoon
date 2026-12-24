@@ -1,0 +1,25 @@
+/* Recess totals share the existing identity row, preserving board space. */
+#flashPointPanel {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 3px 18px;
+  margin-left: auto;
+  padding: 7px 15px;
+  background: #214e60;
+  border: 1px solid #97b8ae;
+  border-radius: 12px;
+}
+#flashPointPanel[hidden], body.classroom #flashPointPanel { display: none; }
+.flashPointStat { display: flex; align-items: baseline; gap: 9px; }
+.flashPointStat > span { color: #deeee8; font-size: 14px; }
+.flashPointStat > strong { font-size: 24px; line-height: 1.2; white-space: nowrap; }
+.flashPointTotal > strong { color: #ffe09a; }
+#flashPointNote { grid-column: 1 / -1; color: #d0e7e6; font-size: 11px; line-height: 1.5; }
+#flashPointPanel.pointWarning { border-color: #ffc7a8; }
+#flashPointPanel.pointWarning #flashPointNote { color: #ffd6b5; font-weight: 700; }
+@media (max-width: 720px) {
+  #flashPointPanel { width: 100%; margin-left: 0; padding: 8px 11px; }
+  .flashPointStat { justify-content: space-between; gap: 5px; }
+  .flashPointStat > strong { font-size: 21px; white-space: normal; }
+  .flashPointStat > span { font-size: 13px; }
+}

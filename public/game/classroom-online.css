@@ -1,0 +1,77 @@
+/* Classroom controls and seat markers frame the existing approved board and figurines. */
+#roomEntry{padding:14px 16px;background:#123d50;border:1px solid #79999d;border-radius:12px;margin:0 0 16px}
+#roomEntry label{display:block;font-size:1rem;font-weight:700;margin-bottom:8px;color:#eff7ef}
+.roomCodeRow{display:flex;gap:10px;align-items:stretch}
+.roomCodeRow input{width:100%;min-width:0;flex:1;background:#f5f3e8;color:#123d50;border:2px solid #a5b9b8;border-radius:8px;font:800 1.5rem system-ui;letter-spacing:.18em;padding:10px 14px}
+.roomCodeRow input::placeholder{font:500 1rem system-ui;letter-spacing:.05em;color:#597381}
+.roomCodeRow button{min-width:110px;background:#eec478;color:#183b4a;padding:10px 16px;font-size:1rem}
+.classroomEntry #roomInfo{margin:9px 0 0;font-size:.9375rem;line-height:1.5;color:#d8e9e8}
+#recoveryDetails{margin-top:10px;color:#c9dddd;font-size:.875rem}
+#recoveryDetails summary{cursor:pointer;padding:5px 0}
+#recoveryDetails label{margin-top:8px;font-size:.875rem}
+#recoveryCode{max-width:260px;background:#f3f0e7;color:#173c4f;border:1px solid #8fabb3;border-radius:6px;padding:8px 10px;font-size:1rem;letter-spacing:.1em}
+#teamPanel{background:#123e53;border:1px solid #668b92;border-radius:14px;padding:14px 18px;margin-top:12px;box-shadow:0 4px 0 #082d41}
+.teamHeading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#roomBadge{font-size:.875rem;color:#c3ddd8}
+#teamName{font-size:1.5rem;margin:4px 0 8px;color:#fff2cd;line-height:1.3}
+#personalProgress{font-size:1rem;font-weight:700;color:#f5d28e;text-align:right}
+#personalAbility{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 14px;padding:9px 12px;margin:0 0 10px;border:1px solid #789da0;border-radius:9px;background:#16495c;color:#e5f2ed;font-size:.9375rem;line-height:1.5}
+#personalAbility strong{font-size:1rem}
+#personalAbility.abilityReady{background:#fff0bd;color:#233f4c;border-color:#edc65a;box-shadow:0 2px 0 #977128}
+#personalAbility span{font-size:.875rem}
+.memberAbility{font-size:.875rem;white-space:nowrap;border:1px solid currentColor;border-radius:20px;padding:1px 7px}
+.memberAbility.ready{background:#ffe39a;color:#223d48;border-color:#d9ae44;font-weight:800}
+#teamMembers{list-style:none;display:flex;flex-wrap:wrap;gap:7px;margin:0 0 10px;padding:0}
+#teamMembers li{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;border:1px solid #688e98;border-radius:8px;padding:6px 11px;font-size:.9375rem;color:#d4e6e6;background:#1b4c61}
+#teamMembers li small{font-size:.875rem;color:inherit;opacity:.9}
+.playerSwatch{display:inline-block;flex:none;width:15px;height:15px;border:2px solid #fff6df;border-radius:50%;box-shadow:0 1px 2px #082d41}
+.memberSeat{font-weight:800}
+.nextTurnFeedback{font-weight:800;padding:10px 12px;background:#e0ece1;border-left:4px solid #3a7a5b;border-radius:7px;color:#214b3d}
+#teamMembers li.currentMember{color:#1d4052;background:#f5d592;border-color:#ffedba;box-shadow:0 2px 0 #9f773b}
+.teamTurnRow{display:flex;gap:12px;align-items:center;justify-content:space-between}
+#turnNotice{font-size:1rem;color:#eaf1df;line-height:1.5}
+#refreshClass{font-size:.875rem;min-height:42px;background:#ffe1a7;color:#193b4d;white-space:nowrap;padding:9px 12px}
+#teamQuestionNotice{font-size:1rem;padding:10px 14px;background:#e3ece5;color:#264b5a;border-radius:8px;margin-bottom:14px;border-left:4px solid #6c9693;line-height:1.5}
+#teamQuestionNotice.yourTurn{background:#fff0c7;border-left-color:#c48b28}
+body.onlineClassroom #saveStatus{font-size:.875rem}
+body.onlineClassroom .wallet small{font-size:.875rem}
+body.onlineClassroom .diceSelection>span{font-size:.9375rem}
+body.onlineClassroom #levels{margin-bottom:6px}
+body.onlineClassroom .controls .chars{display:none}
+body.onlineClassroom .controls{justify-content:center}
+body.onlineClassroom #roll{min-width:200px}
+body.onlineClassroom #finishClass{min-height:52px;font-size:1rem}
+body.onlineClassroom #summary{padding:15px;line-height:1.7}
+body.onlineClassroom #summaryText{font-size:1rem}
+body.onlineClassroom #opts button:disabled{opacity:1;cursor:default}
+body.onlineClassroom #opts button:disabled:not(.right):not(.wrong){background:#edf0e6;color:#344e54;border-color:#bfcfc6}
+body.onlineClassroom #opts button.firstAttempt{border-style:dashed;border-color:#a77251;background:#f1e7db;color:#705949}
+#regAbility{padding:10px 12px;margin-top:12px;background:#123e53;border:1px solid #789da0;border-radius:10px;font-size:.9375rem;line-height:1.65;color:#edf5e7}
+#regCharacters .regAbilityName{font-size:.875rem;color:#36595e;margin-top:3px;line-height:1.3}
+#abilityPanel{padding:0 2px 8px;color:#254b59}
+.abilityIntro{font-size:1.125rem;line-height:1.75;margin:0 0 14px}
+.abilityRollSummary{padding:12px 16px;background:#e2ece5;border:1px solid #b5cbc3;border-radius:10px;font-size:1.125rem;font-weight:800}
+.abilityRerollResult{padding:12px 16px;border-left:4px solid #b48227;background:#fff1c9;border-radius:8px;font-size:1.0625rem;line-height:1.6}
+.abilityChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0}
+.abilityChoices button{min-height:72px;padding:14px 16px;background:#214d60;color:#fff5dc;border:2px solid #406b75;border-radius:12px;box-shadow:0 3px 0 #123548;text-align:center;font-size:1.0625rem;line-height:1.5;white-space:normal}
+.abilityChoices button strong,.abilityChoices button span{display:block}
+.abilityChoices button span{font-size:.9375rem;font-weight:500;margin-top:4px}
+.abilityChoices button.abilityReroll{background:#f1d28d;color:#233e4b;border-color:#cca85d;box-shadow:0 3px 0 #987638}
+.abilityChoices button:disabled{opacity:.6;cursor:default}
+.abilityChoices button:focus-visible{outline:3px solid #cc7b1a;outline-offset:4px}
+.abilityFootnote{font-size:.9375rem;line-height:1.6;color:#42616a}
+#questionAbility{display:flex;flex-direction:column;gap:5px;padding:12px 15px;margin:0 0 16px;background:#fff2ba;border:1px solid #c8a64e;border-left:5px solid #b78722;border-radius:9px;color:#3d482f;line-height:1.65;font-size:1rem}
+#questionAbility strong{font-size:1.0625rem}
+#questionAbility .abilityAttemptNote{margin:5px 0 0}
+#questionAbility .abilityHintQuote{margin:6px 0 0;padding-left:10px;border-left:3px solid #b58828}
+#passage mark.abilityEvidence,#passage .unit.abilityEvidence{background:#ffdf68;color:inherit;border-radius:3px;box-shadow:0 2px 0 #c09b28;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+#passage mark.abilityEvidence{padding:.08em .03em}
+.abilityUnlocked{padding:11px 14px;background:#fff0b3;color:#52411b;border:1px solid #caa34e;border-radius:9px;font-weight:800}
+.revisionFeedback{padding:10px 12px;background:#e5e9ef;border-left:4px solid #6c7a91;border-radius:7px;color:#35495f;font-size:.9375rem}
+.classroomEntry .modePicker button small{font-size:.875rem}
+.classroomEntry #regResume{font-size:.875rem}
+.classroomEntry #regTeacher{font-size:.9375rem}
+@media(min-width:1000px) and (min-height:650px){body.onlineClassroom #stage{width:min(100%,calc((100dvh - 440px) * 16 / 9));min-width:590px}}
+@media(max-width:760px){#teamPanel{padding:12px}#teamName{font-size:1.25rem}#roomBadge{font-size:.875rem}#personalProgress{font-size:.9375rem}#teamMembers{gap:5px}#teamMembers li{padding:6px 8px;font-size:.875rem}.teamTurnRow{flex-wrap:wrap}#teamQuestionNotice{font-size:.9375rem}#roomEntry{padding:12px}.roomCodeRow{gap:7px}.roomCodeRow button{min-width:95px;padding:9px}.classroomEntry .modePicker button small{font-size:.8755rem}}
+@media(max-width:480px){.teamHeading{align-items:flex-start}#personalProgress{max-width:105px}body.onlineClassroom #roll{min-width:170px}#teamMembers li{gap:6px}#turnNotice{font-size:.9375rem}.roomCodeRow input{font-size:1.25rem;padding:10px}}
+@media(max-width:600px){.abilityChoices{grid-template-columns:1fr}.abilityChoices button{min-height:64px}.abilityIntro{font-size:1rem}#personalAbility{align-items:flex-start}#regAbility{font-size:.9375rem}}

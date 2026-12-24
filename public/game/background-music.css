@@ -1,0 +1,43 @@
+.naMusic {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  max-width: 100%;
+  font: 700 14px/1.35 "Noto Sans TC", system-ui, sans-serif;
+  color: #fff1ca;
+}
+.naMusic[hidden], .naMusic [hidden] { display: none !important }
+.naMusic button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #81aea7;
+  border-radius: 11px;
+  background: #dcece7;
+  color: #173e4e;
+  font: inherit;
+  cursor: pointer;
+}
+.naMusic button::before { content: '♫'; margin-right: 5px }
+.naMusic button[aria-pressed=true] { background: #ffe2a0; border-color: #d9ac61 }
+.naMusic button:disabled { cursor: default; opacity: .78 }
+.naMusic input[type=range] {
+  width: clamp(74px, 7vw, 104px);
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  accent-color: #f5c762;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.naMusic span:not([role]) { font-variant-numeric: tabular-nums; min-width: 3em }
+.naMusic [role=status] { max-width: 15em; color: #ffebc4; font-size: .875rem }
+.naMusic :focus-visible { outline: 3px solid #f5c762; outline-offset: 3px }
+#regCard .regHeader, .topbar:has(#teacherMusicControls) { flex-wrap: wrap }
+#teacherMusicControls { display: inline-flex; vertical-align: middle; max-width: 100% }
+@media (max-width: 700px) {
+  .naMusic { gap: 5px }
+  .naMusic button { padding: 8px 10px }
+}

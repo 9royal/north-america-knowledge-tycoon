@@ -1,0 +1,6 @@
+# 素材說明
+
+專案擁有者確認角色圖、載具、地景、配音、配樂與音效為可分享素材。題圖照片和電影畫面未納入此倉庫。
+
+- 完成掌聲原始來源：Wikimedia Commons，`Sound Effects - Applause after a concert.ogg`，標記 CC0 1.0。來源與授權請核對：https://commons.wikimedia.org/wiki/File:Sound_Effects_-_Applause_after_a_concert.ogg 與 https://creativecommons.org/publicdomain/zero/1.0/ 。
+- 英文角色短句改寫自公版文學作品，實際配音由專案製作。

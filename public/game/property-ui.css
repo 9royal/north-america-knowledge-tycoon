@@ -1,0 +1,27 @@
+.propertyDialog { border: 3px solid #173e4d; border-radius: 22px; padding: clamp(18px,3vw,30px); width: min(460px,calc(100vw - 36px)); max-height: min(88dvh,720px); overflow:auto; color:#183a46; background:#fff5db; box-shadow:0 14px 0 #13354138,0 24px 65px #102a4a66; font:inherit; }
+.propertyDialog::backdrop { background: #12384865; }
+.propertyDialog h2 { font-size:1.6rem; margin:0 0 12px; }
+.propertyDialog p { font-size:1.05rem; line-height:1.55; }
+.propertyBalance { font-weight:800; }
+.propertyActions { display:grid; gap:10px; }
+.propertyDialog button { min-height:48px; border:2px solid #245667; border-radius:12px; padding:10px 16px; background:#196881; color:white; font-family:inherit; font-size:1.1rem; font-weight:700; line-height:1.35; cursor:pointer; }
+.propertyDialog button.secondary { background:#fffdf3; color:#245667; }
+.propertyDialog button:disabled { opacity:.55; cursor:default; }
+.propertyDialog button:focus-visible { outline:4px solid #eab846; outline-offset:3px; }
+.propertyNotice { margin:10px 0 0; color:#754c26; }
+.propertyAssetsHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.propertyAssetsHeading button { flex:0 0 auto; }
+.propertyAssetTotals { margin:20px 0; display:grid; gap:8px; }
+.propertyAssetTotals div { display:flex; justify-content:space-between; gap:10px; padding:9px 12px; background:#fffdf4; border-radius:10px; }
+.propertyAssetTotals dd { margin:0; font-weight:800; }
+.propertyAssetTotals div:last-child { background:#184e60; color:white; font-size:1.15rem; }
+.propertyList { padding-left:22px; line-height:1.9; }
+#propertyAssetsButton { font-size:1rem; padding:9px; min-height:42px; }
+.propertyModel { height:48px; width:115px; background:#8fc077; border:3px solid #4f7653; border-radius:9px; transform:skewY(-10deg); margin:23px auto; position:relative; box-shadow:5px 6px 0 #618355; }
+.propertyModelHouse,.propertyModelExtension { display:none; position:absolute; bottom:10px; left:30px; width:38px; height:36px; background:#dd6d52; border:2px solid #954a37; box-shadow:7px 0 0 #b74b3c; }
+.propertyModelHouse::before,.propertyModelExtension::before { content:''; position:absolute; left:-8px; top:-18px; border-left:26px solid transparent; border-right:26px solid transparent; border-bottom:18px solid #304e59; }
+.propertyModelHouse::after,.propertyModelExtension::after { content:''; position:absolute; left:9px; top:10px; width:12px; height:13px; background:#fff7ca; border:2px solid white; }
+.hasHouse .propertyModelHouse { display:block; }
+.hasExtension .propertyModelExtension { display:block; left:68px; width:27px; height:29px; background:#e1b53f; }
+.hasExtension .propertyModelExtension::before { left:-6px; border-left-width:20px; border-right-width:20px; }
+.propertyAssetsDialog { width:min(520px,calc(100vw - 36px)); }

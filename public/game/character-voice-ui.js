@@ -1,0 +1,37 @@
+(function (root) {
+  'use strict';
+  const engine=root.NACharacterVoice,doc=root.document;
+  if(!engine||!doc)return;
+  const host=doc.getElementById('regCharacters'),tools=doc.getElementById('gameFeedbackActions');
+  if(!host)return;
+  const panel=doc.createElement('section');
+  panel.id='characterVoicePanel';panel.className='characterVoicePanel';
+  panel.setAttribute('aria-label','角色台詞');
+  const heading=doc.createElement('strong'),quote=doc.createElement('p'),source=doc.createElement('small');
+  const actions=doc.createElement('div'),status=doc.createElement('span'),replay=doc.createElement('button'),mute=doc.createElement('button');
+  actions.className='characterVoiceActions';status.setAttribute('role','status');
+  replay.type=mute.type='button';replay.id='characterVoiceReplay';mute.id='characterVoiceMute';
+  replay.onclick=()=>engine.replay(true);
+  mute.onclick=()=>{const muted=root.NASound?.isMuted();root.NASound?.setMuted(!muted);if(muted)void root.NASound?.unlock();};
+  actions.append(replay,mute);panel.append(heading,quote,source,actions,status);host.insertAdjacentElement('afterend',panel);
+  const gameReplay=doc.createElement('button');gameReplay.type='button';gameReplay.id='gameCharacterVoiceReplay';
+  gameReplay.textContent='重播角色台詞';gameReplay.hidden=true;
+  gameReplay.onclick=()=>engine.replay(true);tools?.append(gameReplay);
+  engine.subscribe(value=>{
+    const line=value.line;
+    heading.textContent=line?line.name+'的台詞':'點選角色，聽聽他的聲音';
+    quote.textContent=line?'「'+line.text+'」':'';
+    quote.hidden=!line;
+    source.textContent=line?'《'+line.book+'》第 '+line.chapter+' 章・原著英文短句・中文字幕':'';
+    source.hidden=!line;
+    status.textContent=value.message;
+    replay.disabled=!line;
+    replay.textContent=value.muted?'開啟聲音並重播':'重播台詞';
+    mute.textContent=value.muted?'聲音關閉':'聲音開啟';
+    mute.setAttribute('aria-pressed',String(!value.muted));
+    mute.setAttribute('aria-label',value.muted?'開啟遊戲聲音':'關閉遊戲聲音');
+    gameReplay.hidden=!line;
+    gameReplay.textContent=value.muted?'開啟聲音並重播台詞':'重播角色台詞';
+    panel.dataset.state=value.state;
+  });
+})(typeof window!=='undefined'?window:globalThis);

@@ -1,0 +1,186 @@
+/* Central results use the existing teal, cream and gold game palette. */
+#naResultsDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(860px, calc(100vw - 36px));
+  max-width: none;
+  max-height: calc(100vh - 36px);
+  max-height: calc(100dvh - 36px);
+  padding: 0;
+  overflow: hidden;
+  color: #183f52;
+  background: #fff9ed;
+  border: 3px solid #f1c777;
+  border-radius: 24px;
+  box-shadow: 0 9px 0 #092a3b, 0 28px 85px #03172499;
+  font-family: inherit;
+}
+#naResultsDialog:not([open]) { display: none; }
+#naResultsDialog[open] { display: flex; flex-direction: column; }
+#naResultsDialog::backdrop { background: #09273be6; backdrop-filter: blur(5px); }
+#naResultsDialog .na-results-heading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 25px 28px 22px;
+  color: #fff6df;
+  background: #18495c;
+  border-bottom: 4px solid #deb775;
+}
+#naResultsDialog .na-results-heading-text { min-width: 0; }
+#naResultsDialog .na-results-eyebrow {
+  margin: 0 0 9px;
+  color: #f2cc87;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.5;
+  letter-spacing: .08em;
+}
+#naResultsDialog h2 {
+  margin: 0;
+  color: inherit;
+  font-size: clamp(30px, 4vw, 44px);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+#naResultsDialog h2:focus { outline: none; }
+#naResultsDialog .na-results-identity {
+  margin: 11px 0 0;
+  color: #d8ebe5;
+  font-size: 18px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#naResultsDialog button {
+  border: 2px solid transparent;
+  border-radius: 12px;
+  font-family: inherit;
+  font-weight: 800;
+  line-height: 1.4;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#naResultsDialog button:focus-visible, #naResultsDialog .na-results-body:focus-visible {
+  outline: 3px solid #d59128;
+  outline-offset: 3px;
+}
+#naResultsDialog .na-results-close {
+  flex: 0 0 auto;
+  min-width: 68px;
+  min-height: 48px;
+  padding: 9px 13px;
+  color: #fff4d9;
+  background: #315f6c;
+  border-color: #6c9094;
+  font-size: 16px;
+}
+#naResultsDialog .na-results-body {
+  min-height: 0;
+  padding: 26px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+#naResultsDialog .na-results-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 15px;
+  margin: 0;
+}
+#naResultsDialog .na-results-stat {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 138px;
+  padding: 17px 12px;
+  text-align: center;
+  background: #fffef8;
+  border: 2px solid #ddcc9d;
+  border-radius: 16px;
+  box-shadow: 0 5px 0 #e6dcc1;
+}
+#naResultsDialog dt { color: #496b73; font-size: 18px; font-weight: 800; line-height: 1.5; }
+#naResultsDialog dd {
+  margin: 7px 0 0;
+  color: #17485b;
+  font-size: clamp(29px, 4vw, 48px);
+  font-weight: 900;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+#naResultsDialog .na-results-message {
+  margin: 23px 0 0;
+  padding: 15px 18px;
+  color: #365b65;
+  background: #e9efe5;
+  border-left: 4px solid #b28b49;
+  border-radius: 0 10px 10px 0;
+  font-size: 18px;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+#naResultsDialog .na-results-stats[hidden] + .na-results-message { margin-top: 0; }
+#naResultsDialog .na-results-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 13px;
+  padding: 20px 28px 23px;
+  background: #f7efd9;
+  border-top: 1px solid #dccba4;
+}
+#naResultsDialog .na-results-actions button { min-height: 56px; padding: 13px 24px; font-size: 20px; }
+#naResultsDialog .na-results-secondary { color: #315765; background: #dde8df; box-shadow: 0 4px 0 #aabfb4; }
+#naResultsDialog .na-results-primary { color: #173e50; background: #f1bd61; border-color: #ffdc91; box-shadow: 0 4px 0 #aa7432; }
+#naResultsDialog button:active { transform: translateY(2px); box-shadow: none; }
+@media (max-width: 600px) {
+  #naResultsDialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); border-radius: 18px; }
+  #naResultsDialog .na-results-heading { gap: 10px; padding: 18px 17px; }
+  #naResultsDialog .na-results-eyebrow { font-size: 12px; letter-spacing: .03em; }
+  #naResultsDialog h2 { font-size: 29px; }
+  #naResultsDialog .na-results-identity { font-size: 16px; }
+  #naResultsDialog .na-results-close { min-width: 58px; padding: 9px; font-size: 15px; }
+  #naResultsDialog .na-results-body { padding: 19px 16px 23px; }
+  #naResultsDialog .na-results-stats { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+  #naResultsDialog .na-results-stat { min-height: 110px; padding: 13px 9px; }
+  #naResultsDialog dt { font-size: 16px; }
+  #naResultsDialog dd { font-size: 32px; }
+  #naResultsDialog .na-results-message { padding: 12px 14px; font-size: 16px; }
+  #naResultsDialog .na-results-actions { flex-direction: column-reverse; gap: 11px; padding: 16px 17px 19px; }
+  #naResultsDialog .na-results-actions button { min-height: 52px; padding: 11px 16px; font-size: 18px; }
+}
+#naResultsDialog .na-results-honors { margin: 24px 0 0; }
+#naResultsDialog .na-results-honors h3 { margin: 0 0 6px; font-size: clamp(20px,2.5vw,28px); }
+#naResultsDialog .honor-rule { color:#47656e; font-size:14px; margin: 0 0 12px; }
+#naResultsDialog .honor-ranking { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+#naResultsDialog .honor-row { display:grid; grid-template-columns: minmax(60px,auto) minmax(0,1fr) auto; align-items: center; gap:10px; padding: 10px 12px; border-radius: 10px; background:#eef1e9; border:1px solid #ccd7ca; font-size: clamp(14px,2vw,19px); }
+#naResultsDialog .honor-winner { background:#ffebaf; border-color:#d4a23e; }
+#naResultsDialog .honor-own { outline: 2px solid #287585; outline-offset: -2px; }
+#naResultsDialog .honor-rank { color:#8d5c20; font-size:.9em; }
+#naResultsDialog .honor-total { color:#17485b; font-variant-numeric:tabular-nums; white-space:nowrap; }
+/* Classroom results put the group ranking beside personal statistics so the
+ * typical five/six-player leaderboard fits on a widescreen tablet. */
+@media (min-width:750px) {
+  #naResultsDialog[data-has-honors="true"] { width:min(1020px,calc(100vw - 30px)); }
+  #naResultsDialog[data-has-honors="true"] .na-results-heading { padding:14px 20px; }
+  #naResultsDialog[data-has-honors="true"] .na-results-eyebrow { margin:0 0 4px; }
+  #naResultsDialog[data-has-honors="true"] h2 { font-size:clamp(26px,3vw,38px); }
+  #naResultsDialog[data-has-honors="true"] .na-results-identity { margin:4px 0 0; }
+  #naResultsDialog[data-has-honors="true"] .na-results-body { display:grid; grid-template-columns:minmax(130px,23%) minmax(0,1fr); gap:14px; align-items:start; padding:16px 20px; }
+  #naResultsDialog[data-has-honors="true"] .na-results-stats { grid-template-columns:1fr; gap:8px; }
+  #naResultsDialog[data-has-honors="true"] .na-results-stat { min-height:69px; padding:7px; border-radius:10px; box-shadow:none; }
+  #naResultsDialog[data-has-honors="true"] dt { font-size:15px; }
+  #naResultsDialog[data-has-honors="true"] dd { font-size:clamp(23px,3vw,34px); margin:3px 0 0; }
+  #naResultsDialog[data-has-honors="true"] .na-results-honors { margin:0; }
+  #naResultsDialog[data-has-honors="true"] .honor-row { padding:7px 10px; }
+  #naResultsDialog[data-has-honors="true"] .na-results-message { grid-column:1/-1; margin:0; padding:8px 12px; font-size:14px; }
+  #naResultsDialog[data-has-honors="true"] .na-results-actions { padding:10px 20px 13px; }
+  #naResultsDialog[data-has-honors="true"] .na-results-actions button { min-height:44px; padding:8px 16px; font-size:17px; }
+}

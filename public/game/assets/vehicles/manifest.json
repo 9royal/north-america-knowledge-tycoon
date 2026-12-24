@@ -1,0 +1,992 @@
+{
+  "version": 1,
+  "coordinate_convention": "rect=[x,y,width,height], source pixels; ground_anchor_px is relative to padded output",
+  "view": "one existing front-right three-quarter view only; not four-direction artwork",
+  "isolation": "Six principal 8-connected components at alpha>=5. Every original nonzero-alpha pixel is assigned to the closest principal component. Assigned RGB and alpha are copied without modification; only unassigned pixels in each output become transparent.",
+  "padding_px": 8,
+  "sources": {
+    "scooter": {
+      "name": "北美知識大亨_滑板車_臉部局修.png",
+      "size": [
+        2172,
+        724
+      ],
+      "alpha_min_max": [
+        0,
+        255
+      ],
+      "fully_transparent_fraction": 0.342108,
+      "nonzero_alpha_pixels": 1034553,
+      "six_principal_components": true,
+      "all_nonzero_alpha_pixels_preserved_once": true,
+      "rgba_exact_on_all_preserved_pixels": true,
+      "background_note": "Background RGB is present under alpha=0. Judge transparency by alpha or compositing, not an RGB-only preview."
+    },
+    "snowmobile": {
+      "name": "北美知識大亨_雪地摩托車_臉部局修.png",
+      "size": [
+        2172,
+        724
+      ],
+      "alpha_min_max": [
+        0,
+        255
+      ],
+      "fully_transparent_fraction": 0.387557,
+      "nonzero_alpha_pixels": 963084,
+      "six_principal_components": true,
+      "all_nonzero_alpha_pixels_preserved_once": true,
+      "rgba_exact_on_all_preserved_pixels": true,
+      "background_note": "Background RGB is present under alpha=0. Judge transparency by alpha or compositing, not an RGB-only preview."
+    },
+    "jeep": {
+      "name": "北美知識大亨_吉普車_臉部局修.png",
+      "size": [
+        1536,
+        1024
+      ],
+      "alpha_min_max": [
+        0,
+        254
+      ],
+      "fully_transparent_fraction": 0.401363,
+      "nonzero_alpha_pixels": 941574,
+      "six_principal_components": true,
+      "all_nonzero_alpha_pixels_preserved_once": true,
+      "rgba_exact_on_all_preserved_pixels": true,
+      "background_note": "Background RGB is present under alpha=0. Judge transparency by alpha or compositing, not an RGB-only preview."
+    }
+  },
+  "assets": [
+    {
+      "key": "tom_scooter",
+      "character": "tom",
+      "vehicle": "scooter",
+      "file": "assets/vehicles/tom_scooter.png",
+      "rect": [
+        13,
+        23,
+        361,
+        671
+      ],
+      "core_rect_alpha5": [
+        17,
+        59,
+        332,
+        626
+      ],
+      "size": [
+        377,
+        687
+      ],
+      "ground_anchor_px": [
+        181,
+        665
+      ],
+      "ground_anchor_source_px": [
+        186,
+        680
+      ],
+      "ground_anchor_normalized": [
+        0.480106,
+        0.967977
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": true,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 149696,
+      "preserved_rgba_exact": true,
+      "sha256": "de158e951b0108f9bf7ddd7ac9d0b5061fda3ee0b36e3b0fc67fec646a6055f2"
+    },
+    {
+      "key": "huck_scooter",
+      "character": "huck",
+      "vehicle": "scooter",
+      "file": "assets/vehicles/huck_scooter.png",
+      "rect": [
+        327,
+        30,
+        401,
+        666
+      ],
+      "core_rect_alpha5": [
+        369,
+        57,
+        341,
+        630
+      ],
+      "size": [
+        417,
+        682
+      ],
+      "ground_anchor_px": [
+        216,
+        660
+      ],
+      "ground_anchor_source_px": [
+        535,
+        682
+      ],
+      "ground_anchor_normalized": [
+        0.517986,
+        0.967742
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 168158,
+      "preserved_rgba_exact": true,
+      "sha256": "bc723479cb76001dc98e7a3f1e9d9485ec733014414ad0979aebdbca32f7c766"
+    },
+    {
+      "key": "zorro_scooter",
+      "character": "zorro",
+      "vehicle": "scooter",
+      "file": "assets/vehicles/zorro_scooter.png",
+      "rect": [
+        651,
+        21,
+        462,
+        675
+      ],
+      "core_rect_alpha5": [
+        674,
+        50,
+        431,
+        638
+      ],
+      "size": [
+        478,
+        691
+      ],
+      "ground_anchor_px": [
+        272,
+        669
+      ],
+      "ground_anchor_source_px": [
+        915,
+        682
+      ],
+      "ground_anchor_normalized": [
+        0.569038,
+        0.968162
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 187491,
+      "preserved_rgba_exact": true,
+      "sha256": "1447fdd24ee587f2597f3666f15e75bd58ccbd0dafaead1b50e0e1ba910d56f3"
+    },
+    {
+      "key": "dorothy_scooter",
+      "character": "dorothy",
+      "vehicle": "scooter",
+      "file": "assets/vehicles/dorothy_scooter.png",
+      "rect": [
+        1057,
+        23,
+        407,
+        677
+      ],
+      "core_rect_alpha5": [
+        1093,
+        91,
+        354,
+        598
+      ],
+      "size": [
+        423,
+        693
+      ],
+      "ground_anchor_px": [
+        237,
+        668
+      ],
+      "ground_anchor_source_px": [
+        1286,
+        683
+      ],
+      "ground_anchor_normalized": [
+        0.560284,
+        0.963925
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 169152,
+      "preserved_rgba_exact": true,
+      "sha256": "7b53dd1f62720ab1da07ac8f41b68ecf3736096dad6d96c8bfb1051be257a4a7"
+    },
+    {
+      "key": "anne_scooter",
+      "character": "anne",
+      "vehicle": "scooter",
+      "file": "assets/vehicles/anne_scooter.png",
+      "rect": [
+        1427,
+        23,
+        395,
+        701
+      ],
+      "core_rect_alpha5": [
+        1450,
+        66,
+        364,
+        622
+      ],
+      "size": [
+        411,
+        717
+      ],
+      "ground_anchor_px": [
+        228,
+        667
+      ],
+      "ground_anchor_source_px": [
+        1647,
+        682
+      ],
+      "ground_anchor_normalized": [
+        0.554745,
+        0.930265
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 185075,
+      "preserved_rgba_exact": true,
+      "sha256": "44a11782411bd85c9e6a2f8bca96ade293e83248db0a70346568a1438969f09b"
+    },
+    {
+      "key": "jo_scooter",
+      "character": "jo",
+      "vehicle": "scooter",
+      "file": "assets/vehicles/jo_scooter.png",
+      "rect": [
+        1765,
+        39,
+        407,
+        655
+      ],
+      "core_rect_alpha5": [
+        1793,
+        75,
+        376,
+        613
+      ],
+      "size": [
+        423,
+        671
+      ],
+      "ground_anchor_px": [
+        254,
+        651
+      ],
+      "ground_anchor_source_px": [
+        2011,
+        682
+      ],
+      "ground_anchor_normalized": [
+        0.600473,
+        0.970194
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 174981,
+      "preserved_rgba_exact": true,
+      "sha256": "d8d7ada46252cdc4aa305355c79ce066dcd86aaac72a6ba34c8e2d7b3f555fce"
+    },
+    {
+      "key": "tom_snowmobile",
+      "character": "tom",
+      "vehicle": "snowmobile",
+      "file": "assets/vehicles/tom_snowmobile.png",
+      "rect": [
+        0,
+        32,
+        387,
+        644
+      ],
+      "core_rect_alpha5": [
+        14,
+        66,
+        368,
+        606
+      ],
+      "size": [
+        403,
+        660
+      ],
+      "ground_anchor_px": [
+        243,
+        639
+      ],
+      "ground_anchor_source_px": [
+        235,
+        663
+      ],
+      "ground_anchor_normalized": [
+        0.602978,
+        0.968182
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 142340,
+      "preserved_rgba_exact": true,
+      "sha256": "f60c56c8d0ace734f2e7b49213b82d0de662550160d62d3b9682f83bb378dc31"
+    },
+    {
+      "key": "huck_snowmobile",
+      "character": "huck",
+      "vehicle": "snowmobile",
+      "file": "assets/vehicles/huck_snowmobile.png",
+      "rect": [
+        353,
+        19,
+        385,
+        657
+      ],
+      "core_rect_alpha5": [
+        362,
+        47,
+        371,
+        623
+      ],
+      "size": [
+        401,
+        673
+      ],
+      "ground_anchor_px": [
+        240,
+        653
+      ],
+      "ground_anchor_source_px": [
+        585,
+        664
+      ],
+      "ground_anchor_normalized": [
+        0.598504,
+        0.970282
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 158202,
+      "preserved_rgba_exact": true,
+      "sha256": "0ae47d87e60c5ee6864602b450a5934f593abcb9c8064033a706e40a229da379"
+    },
+    {
+      "key": "zorro_snowmobile",
+      "character": "zorro",
+      "vehicle": "snowmobile",
+      "file": "assets/vehicles/zorro_snowmobile.png",
+      "rect": [
+        677,
+        33,
+        437,
+        645
+      ],
+      "core_rect_alpha5": [
+        686,
+        55,
+        427,
+        616
+      ],
+      "size": [
+        453,
+        661
+      ],
+      "ground_anchor_px": [
+        292,
+        639
+      ],
+      "ground_anchor_source_px": [
+        961,
+        664
+      ],
+      "ground_anchor_normalized": [
+        0.644592,
+        0.966717
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 169503,
+      "preserved_rgba_exact": true,
+      "sha256": "942393f3687fb5247ebe5390e0e51b3390552c62902f2ddb2bfbc33a5c9d9140"
+    },
+    {
+      "key": "dorothy_snowmobile",
+      "character": "dorothy",
+      "vehicle": "snowmobile",
+      "file": "assets/vehicles/dorothy_snowmobile.png",
+      "rect": [
+        1060,
+        17,
+        411,
+        659
+      ],
+      "core_rect_alpha5": [
+        1062,
+        75,
+        407,
+        596
+      ],
+      "size": [
+        427,
+        675
+      ],
+      "ground_anchor_px": [
+        275,
+        655
+      ],
+      "ground_anchor_source_px": [
+        1327,
+        664
+      ],
+      "ground_anchor_normalized": [
+        0.644028,
+        0.97037
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 158773,
+      "preserved_rgba_exact": true,
+      "sha256": "2ecde3fe538096382ad7c9706dd4f23cd8e96d2921e2d0899ab0da98295c69ae"
+    },
+    {
+      "key": "anne_snowmobile",
+      "character": "anne",
+      "vehicle": "snowmobile",
+      "file": "assets/vehicles/anne_snowmobile.png",
+      "rect": [
+        1427,
+        25,
+        411,
+        650
+      ],
+      "core_rect_alpha5": [
+        1429,
+        50,
+        407,
+        621
+      ],
+      "size": [
+        427,
+        666
+      ],
+      "ground_anchor_px": [
+        265,
+        647
+      ],
+      "ground_anchor_source_px": [
+        1684,
+        664
+      ],
+      "ground_anchor_normalized": [
+        0.620609,
+        0.971471
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 171359,
+      "preserved_rgba_exact": true,
+      "sha256": "1db4d632cce53a821416c79f1936354a18c48cf027b3080a42c6d904c00818dd"
+    },
+    {
+      "key": "jo_snowmobile",
+      "character": "jo",
+      "vehicle": "snowmobile",
+      "file": "assets/vehicles/jo_snowmobile.png",
+      "rect": [
+        1787,
+        53,
+        385,
+        623
+      ],
+      "core_rect_alpha5": [
+        1792,
+        56,
+        380,
+        613
+      ],
+      "size": [
+        401,
+        639
+      ],
+      "ground_anchor_px": [
+        272,
+        618
+      ],
+      "ground_anchor_source_px": [
+        2051,
+        663
+      ],
+      "ground_anchor_normalized": [
+        0.678304,
+        0.967136
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card"
+      ],
+      "board_piece_ready": false,
+      "source_clipped_edges": [
+        "right"
+      ],
+      "limitation": "Original right edge already cuts the vehicle; extraction cannot restore missing art.",
+      "nonzero_alpha_pixels_preserved": 162907,
+      "preserved_rgba_exact": true,
+      "sha256": "46a7a1965fdb8ccfabb4c4e38ed44ccdcec76c2433c508492b17160df374aab6"
+    },
+    {
+      "key": "tom_jeep",
+      "character": "tom",
+      "vehicle": "jeep",
+      "file": "assets/vehicles/tom_jeep.png",
+      "rect": [
+        0,
+        15,
+        502,
+        569
+      ],
+      "core_rect_alpha5": [
+        13,
+        17,
+        486,
+        489
+      ],
+      "size": [
+        518,
+        585
+      ],
+      "ground_anchor_px": [
+        266,
+        491
+      ],
+      "ground_anchor_source_px": [
+        258,
+        498
+      ],
+      "ground_anchor_normalized": [
+        0.513514,
+        0.839316
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 150197,
+      "preserved_rgba_exact": true,
+      "sha256": "e3a09bd69473792d619660fd07a4667678395e43faec10605270c8f49b001c1f"
+    },
+    {
+      "key": "huck_jeep",
+      "character": "huck",
+      "vehicle": "jeep",
+      "file": "assets/vehicles/huck_jeep.png",
+      "rect": [
+        445,
+        14,
+        565,
+        522
+      ],
+      "core_rect_alpha5": [
+        506,
+        16,
+        498,
+        490
+      ],
+      "size": [
+        581,
+        538
+      ],
+      "ground_anchor_px": [
+        328,
+        493
+      ],
+      "ground_anchor_source_px": [
+        765,
+        499
+      ],
+      "ground_anchor_normalized": [
+        0.564544,
+        0.916357
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 161565,
+      "preserved_rgba_exact": true,
+      "sha256": "f59b7abbae4497e7a969eb174c95f983246a8251767726d48155b4669ed7c54b"
+    },
+    {
+      "key": "zorro_jeep",
+      "character": "zorro",
+      "vehicle": "jeep",
+      "file": "assets/vehicles/zorro_jeep.png",
+      "rect": [
+        963,
+        14,
+        559,
+        544
+      ],
+      "core_rect_alpha5": [
+        1014,
+        16,
+        504,
+        492
+      ],
+      "size": [
+        575,
+        560
+      ],
+      "ground_anchor_px": [
+        323,
+        494
+      ],
+      "ground_anchor_source_px": [
+        1278,
+        500
+      ],
+      "ground_anchor_normalized": [
+        0.561739,
+        0.882143
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 162952,
+      "preserved_rgba_exact": true,
+      "sha256": "a0cb5afee138db4e6305a6097632a766e921735c84202f291b552e00f6f37f51"
+    },
+    {
+      "key": "dorothy_jeep",
+      "character": "dorothy",
+      "vehicle": "jeep",
+      "file": "assets/vehicles/dorothy_jeep.png",
+      "rect": [
+        0,
+        510,
+        510,
+        514
+      ],
+      "core_rect_alpha5": [
+        20,
+        512,
+        481,
+        479
+      ],
+      "size": [
+        526,
+        530
+      ],
+      "ground_anchor_px": [
+        268,
+        483
+      ],
+      "ground_anchor_source_px": [
+        260,
+        985
+      ],
+      "ground_anchor_normalized": [
+        0.509506,
+        0.911321
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 148529,
+      "preserved_rgba_exact": true,
+      "sha256": "f4ffea4754804f47b22a23ccf6900e5c533c9e990f90a27d76d66f2cf370603d"
+    },
+    {
+      "key": "anne_jeep",
+      "character": "anne",
+      "vehicle": "jeep",
+      "file": "assets/vehicles/anne_jeep.png",
+      "rect": [
+        463,
+        495,
+        548,
+        498
+      ],
+      "core_rect_alpha5": [
+        508,
+        502,
+        499,
+        489
+      ],
+      "size": [
+        564,
+        514
+      ],
+      "ground_anchor_px": [
+        311,
+        498
+      ],
+      "ground_anchor_source_px": [
+        766,
+        985
+      ],
+      "ground_anchor_normalized": [
+        0.551418,
+        0.968872
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 158544,
+      "preserved_rgba_exact": true,
+      "sha256": "31a7c49b90f0f15c67bef58cfd31fa90ab94b45525f80cab2aa91a66a04987d2"
+    },
+    {
+      "key": "jo_jeep",
+      "character": "jo",
+      "vehicle": "jeep",
+      "file": "assets/vehicles/jo_jeep.png",
+      "rect": [
+        1007,
+        499,
+        516,
+        497
+      ],
+      "core_rect_alpha5": [
+        1013,
+        505,
+        508,
+        487
+      ],
+      "size": [
+        532,
+        513
+      ],
+      "ground_anchor_px": [
+        280,
+        495
+      ],
+      "ground_anchor_source_px": [
+        1279,
+        986
+      ],
+      "ground_anchor_normalized": [
+        0.526316,
+        0.964912
+      ],
+      "anchor_note": "Approximate bottom-centre vehicle contact, for the existing view only.",
+      "facing": "front_right_three_quarter",
+      "direction_count": 1,
+      "transparent": true,
+      "rectangular_crop_alone_safe": false,
+      "separation_applied": "nearest_principal_alpha_component",
+      "usage": [
+        "character_selection",
+        "garage_card",
+        "board_piece_single_view"
+      ],
+      "board_piece_ready": true,
+      "source_clipped_edges": [],
+      "limitation": null,
+      "nonzero_alpha_pixels_preserved": 159787,
+      "preserved_rgba_exact": true,
+      "sha256": "8bf0138b4fe3d40994ce724cb02442f5fd7e896bc81b0ce51dd90bab47a464fc"
+    }
+  ],
+  "validation": {
+    "asset_count": 18,
+    "preserved_nonzero_alpha_pixels": 2939211,
+    "all_assigned_rgba_bytes_unchanged": true,
+    "source_pixel_ownership_is_unique": true,
+    "complete_single_view_board_assets": 17,
+    "display_card_assets": 18,
+    "incomplete_original_assets": [
+      "jo_snowmobile"
+    ]
+  }
+}

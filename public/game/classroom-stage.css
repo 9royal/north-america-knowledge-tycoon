@@ -1,0 +1,114 @@
+/* Classroom only. Keep the entire game surface 16:9, including controls.
+ * No vertical stacking on tablets; the original 16:9 canvas is never cropped. */
+body.widescreenGame.classroom {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: #103747;
+}
+body.widescreenGame.classroom > main {
+  width: min(100vw,177.77778dvh);
+  height: min(100dvh,56.25vw);
+  aspect-ratio: 16 / 9;
+  max-width: none;
+  margin: 0;
+  padding: clamp(4px,1vw,14px);
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr);
+  gap: clamp(3px,.65vw,10px);
+  overflow: hidden;
+  container-type: inline-size;
+}
+body.classroom.widescreenGame main > header {
+  min-height: 0; padding: 0 0 clamp(3px,.5vw,8px); flex-wrap: nowrap; gap: 5px;
+}
+body.classroom.widescreenGame main > header h1 { font-size: clamp(14px,2.65cqw,34px); white-space: nowrap; }
+body.classroom.widescreenGame #gameFeedbackActions { flex-wrap: nowrap; }
+body.classroom.widescreenGame #naSoundToggle, body.classroom.widescreenGame .studentSettings > summary {
+  min-height: clamp(25px,3.6cqw,46px); height: auto; width: auto; padding: 4px 9px; font-size: clamp(10px,1.35cqw,16px);
+}
+body.classroom.widescreenGame #naSoundToggle .na-sound-icon { width: clamp(15px,2cqw,25px); height: auto; }
+body.classroom.widescreenGame .gameShell {
+  display: grid;
+  grid-template-columns: clamp(80px,19.2cqw,274px) minmax(0,1fr);
+  grid-template-rows: auto minmax(0,1fr);
+  grid-template-areas: "actions board" "status board";
+  gap: clamp(3px,.65cqw,10px);
+  min-height: 0; padding: 0;
+  align-items: stretch;
+}
+body.classroom.widescreenGame .boardRegion { grid-area: board; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0,1fr); }
+body.classroom.widescreenGame .boardSurface { container-type: size; min-height: 0; min-width: 0; background: transparent; }
+body.classroom.widescreenGame #gameShell #stage {
+  width: min(100cqw,177.77778cqh);
+  min-width: 0; max-width: 100%; height: auto; aspect-ratio: 16/9; margin: 0;
+  border-radius: clamp(6px,1.1cqw,16px);
+}
+body.classroom.widescreenGame .gameSideLeft, body.classroom.widescreenGame .gameSideRight {
+  min-height: 0; min-width: 0; overflow: auto; overflow-x: hidden;
+  scrollbar-width: thin; gap: clamp(3px,.65cqw,10px);
+}
+body.classroom.widescreenGame .gameSideLeft { grid-area: status; padding: clamp(4px,.8cqw,12px); }
+body.classroom.widescreenGame .gameSideRight { grid-area: actions; max-height: 23cqw; }
+body.classroom.widescreenGame .gameSideRight .actionRailBody { flex: 0 0 auto; display: block; overflow: visible; padding: 0; }
+body.classroom.widescreenGame .gameSideRight .controls { display: none; }
+body.classroom.widescreenGame .playerOverview { gap: 5px; padding: 0 0 3px; flex-direction: row; justify-content: flex-start; }
+body.classroom.widescreenGame .playerOverview img { width: clamp(24px,4cqw,58px); height: clamp(29px,5.4cqw,80px); }
+body.classroom.widescreenGame .playerOverview strong { font-size: clamp(12px,2cqw,26px); }
+body.classroom.widescreenGame #identityLabel { font-size: clamp(9px,1.4cqw,19px); }
+body.classroom.widescreenGame #levels { margin: 0; display: grid; }
+body.classroom.widescreenGame .studentWallet { padding: clamp(3px,.65cqw,10px); gap: 5px; }
+body.classroom.widescreenGame .studentWallet .coinToken { width: clamp(16px,2.5cqw,30px); min-width: 0; height: clamp(16px,2.5cqw,30px); font-size: clamp(10px,1.6cqw,20px); }
+body.classroom.widescreenGame .studentWallet #coinBalance { font-size: clamp(16px,2.6cqw,35px); }
+body.classroom.widescreenGame .studentWallet #walletLabel { font-size: clamp(9px,1.1cqw,14px); }
+body.classroom.widescreenGame #propertyAssetsButton { font-size: clamp(10px,1.2cqw,16px); min-height: clamp(22px,3cqw,44px); padding: 4px; }
+body.classroom.widescreenGame .studentDisclosure > summary { min-height: 0; padding: clamp(3px,.65cqw,9px); font-size: clamp(10px,1.23cqw,16px); }
+body.classroom.widescreenGame .currentPlace { margin-top: 0; padding: 4px 0; }
+body.classroom.widescreenGame .currentPlace small { font-size: clamp(9px,1.05cqw,13px); margin: 0; }
+body.classroom.widescreenGame #gameShell .currentPlace #hud { max-width: 100%; font-size: clamp(10px,1.55cqw,20px); line-height: 1.3; }
+body.classroom.widescreenGame .teamTurnRow { padding: clamp(4px,.65cqw,10px); border-radius: 9px; }
+body.classroom.widescreenGame #turnNotice { font-size: clamp(11px,1.6cqw,22px); line-height: 1.35; }
+body.classroom.widescreenGame #refreshClass, body.classroom.widescreenGame #garageButton { font-size: clamp(10px,1.25cqw,16px); min-height: clamp(26px,3.5cqw,46px); padding: 4px 6px; }
+body.classroom.widescreenGame #vehicleBar { display: flex; flex-direction: column; gap: clamp(3px,.55cqw,8px); }
+body.classroom.widescreenGame #diceOptions { gap: 4px; flex-wrap: nowrap; }
+body.classroom.widescreenGame #diceOptions button { flex: 1 1 0; width: auto; min-height: clamp(24px,3.3cqw,44px); min-width: 0; padding: 3px; font-size: clamp(12px,1.6cqw,20px); }
+body.classroom.widescreenGame #summary { padding: clamp(4px,.7cqw,10px); gap: 5px; max-height: none; }
+body.classroom.widescreenGame #summaryText { font-size: clamp(10px,1.25cqw,16px); }
+body.classroom.widescreenGame #summary button { font-size: clamp(11px,1.35cqw,16px); min-height: clamp(26px,3.5cqw,44px); padding: 4px; }
+body.classroom.widescreenGame #saveStatus { font-size: clamp(10px,1.2cqw,14px); }
+/* Ocean corner, beyond the diamond ring. The button covers the whole dice area
+ * but leaves the 3D cube and roll animation visible; no extra roll endpoint. */
+body.classroom.widescreenGame #stage #diceDock {
+  position: absolute; top: 1.5%; right: 1%; width: 27%; height: 23%;
+  min-height: 0; margin: 0; padding: 0; z-index: 3;
+  border: 1px solid #d7eef0a0; border-radius: 12px;
+  background: #163f50b0; box-shadow: none; overflow: visible;
+}
+body.classroom.widescreenGame #stage #diceDock.diceReady { border: 2px solid #ffdc86; background: #204e5ac9; box-shadow: 0 0 0 3px #fce2a533; }
+body.classroom.widescreenGame #stage #diceDock #classDice {
+  top: 42%; left: 50%; right: auto; gap: 12px; scale: 1;
+  transform-origin: center; pointer-events: none;
+}
+/* Browser-safe scaling via a container-derived zoom factor on the visual cubes. */
+body.classroom.widescreenGame #stage #diceDock #classDice { transform: translate(-50%,-50%) scale(.76); }
+@container (max-width: 810px) { body.classroom.widescreenGame #stage #diceDock #classDice { transform: translate(-50%,-50%) scale(.58); } }
+@container (max-width: 580px) { body.classroom.widescreenGame #stage #diceDock #classDice { transform: translate(-50%,-50%) scale(.42); } }
+@container (max-width: 400px) { body.classroom.widescreenGame #stage #diceDock #classDice { transform: translate(-50%,-50%) scale(.28); } }
+body.classroom.widescreenGame #gameShell #stage #diceDock #roll {
+  position: absolute; inset: 0; z-index: 2; width: 100%; min-width: 0; min-height: 0;
+  border: none; background: transparent; color: #ffebbc; box-shadow: none;
+  display: flex; align-items: flex-end; justify-content: center; padding: 0 3px 5%;
+  font-size: clamp(10px,1.6cqw,22px); line-height: 1.1; border-radius: inherit;
+  touch-action: manipulation;
+}
+body.classroom.widescreenGame #gameShell #stage #diceDock #roll:disabled { opacity: .78; cursor: default; }
+body.classroom.widescreenGame #gameShell #stage #diceDock #roll:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+body.classroom.widescreenGame #stage #diceDock #result {
+  inset: auto 2% auto auto; top: 2%; font-size: clamp(9px,1.1cqw,14px);
+  max-width: 96%; padding: 2px 4px; z-index: 1; pointer-events: none;
+}
+.classroomRotateHint { display: none; }
+@media (orientation: portrait) and (max-width: 700px) {
+  body.classroom:has(#registration[hidden]) .classroomRotateHint { display: block; position: fixed; top: calc(50% + 28.125vw + 12px); margin: 0 12px; text-align: center; color: #fff1ba; font-size: 14px; }
+  body.classroom.widescreenGame .gameSideRight { max-height: 22cqw; }
+}

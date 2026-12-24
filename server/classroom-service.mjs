@@ -1,0 +1,616 @@
+import { balancedRandomGroups } from './groups.mjs';
+import { handleRecess, recessTeacherAllowed } from './recess-service.mjs';
+import LEGACY_BANK from './question-bank-v0.10.json' with { type: 'json' };
+import { abilityFor, abilityFields, recordFirstAnswer, countAbilityUse, movementOptions, evidenceFor } from './character-abilities.mjs';
+import { PROPERTY_TILES, economyEnabled, economyRules, propertyAt, publicProperties, assetTotals } from './property-economy.mjs';
+
+const DEFAULT_RULES = { reward: 10, snowmobilePrice: 30, jeepPrice: 60 };
+const VEHICLES = { scooter: 1, snowmobile: 2, jeep: 3 };
+const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const BOARD_SIZE = 32;
+const KNOWLEDGE = Array.from({ length: BOARD_SIZE }, (_, i) => i).filter(i => ![0, 5, 13, 21, 29].includes(i));
+const encoder = new TextEncoder();
+class ApiError extends Error {
+  constructor(status, code, message, details) { super(message); Object.assign(this, { status, code, details }); }
+}
+const fail = (status, code, message, details) => { throw new ApiError(status, code, message, details); };
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+const iso = value => new Date(value).toISOString();
+const clone = value => JSON.parse(JSON.stringify(value));
+const mod = value => (value % BOARD_SIZE + BOARD_SIZE) % BOARD_SIZE;
+const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+const record = value => value && typeof value === 'object' && !Array.isArray(value);
+const changes = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
+const rows = result => result?.results || [];
+const individualAssets = room => room.data.assetMode === 'individual';
+const startingAssets = () => ({ vehicle: 'scooter', ownedVehicles: ['scooter'], diceCount: 1, coins: 0, totalEarned: 0, pos: 0 });
+const assetHolder = (room, player, group) => individualAssets(room) ? player : group;
+const firstLapRequired = room => economyEnabled(room) && (room.data.firstLapRequired === true || room.status === 'lobby');
+const firstLapComplete = player => player.firstLapProgress === BOARD_SIZE;
+function advanceFirstLap(room, player, steps) {
+  if (!firstLapRequired(room) || firstLapComplete(player)) return;
+  player.firstLapProgress = Math.min(BOARD_SIZE, (player.firstLapProgress ?? 0) + steps);
+}
+// Match the visible route to a Chance destination. A half-board tie goes forward.
+function destinationSteps(from, to) {
+  const forward = mod(to - from);
+  return forward <= BOARD_SIZE / 2 ? forward : forward - BOARD_SIZE;
+}
+function requireClassroomClient(request, room) {
+  const version = request.headers.get('x-na-classroom-version');
+  if (individualAssets(room) && !(economyEnabled(room) ? version === '14' : ['13', '14'].includes(version))) fail(426, 'client_update_required', '課堂介面已更新，請重新整理頁面後繼續；原有進度仍保留。');
+}
+function classDetails(classId) {
+  const grade = Math.floor(classId / 100), number = classId % 100;
+  if (!integer(classId, 101, 910) || !integer(grade, 1, 9) || !integer(number, 1, grade <= 6 ? 3 : 10)) fail(400, 'invalid_class', '班級編號不在學校班級範圍內。');
+  return { grade, seatMax: grade < 6 ? 30 : grade === 6 ? 33 : 40, capacityMax: grade <= 6 ? 30 : 31, level: grade <= 2 ? 'L' : grade <= 6 ? 'M' : 'H' };
+}
+function validateRules(value = DEFAULT_RULES) {
+  if (!record(value) || !integer(value.reward, 1, 1000) || !integer(value.snowmobilePrice, value.reward, 100000) || !integer(value.jeepPrice, value.snowmobilePrice, 100000)) fail(400, 'invalid_rules', '獎金與價格需為有效整數，且車價須符合升級順序。');
+  return { reward: value.reward, snowmobilePrice: value.snowmobilePrice, jeepPrice: value.jeepPrice };
+}
+function context(options) {
+  return {
+    now() { const value = typeof options.now === 'function' ? options.now() : Date.now(); const ms = typeof value === 'number' ? value : Date.parse(value); if (!Number.isFinite(ms)) throw Error('Invalid server clock'); return ms; },
+    uuid() { return options.uuid ? options.uuid() : crypto.randomUUID(); },
+    random() { const value = options.random ? options.random() : crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296; if (!Number.isFinite(value) || value < 0 || value >= 1) throw Error('Invalid server random'); return value; }
+  };
+}
+async function digest(value) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))), b => b.toString(16).padStart(2, '0')).join(''); }
+async function mac(env, value) {
+  if (typeof env.CLASSROOM_SECRET !== 'string' || env.CLASSROOM_SECRET.length < 32) fail(503, 'server_configuration', '課堂憑證服務尚未完成設定。');
+  const key = await crypto.subtle.importKey('raw', encoder.encode(env.CLASSROOM_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(value)));
+}
+const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+async function studentToken(env, roomId, playerId, requestId) { return `na1.${roomId}.${playerId}.${hex(await mac(env, `student:${roomId}:${playerId}:${requestId}`))}`; }
+async function recoveryCode(env, roomId, playerId, requestId) { const bytes = await mac(env, `recovery:${roomId}:${playerId}:${requestId}`); return Array.from(bytes.slice(0, 8), b => ALPHABET[b % ALPHABET.length]).join(''); }
+function roomCode() { const out = []; while (out.length < 6) for (const b of crypto.getRandomValues(new Uint8Array(16))) { if (b < Math.floor(256 / ALPHABET.length) * ALPHABET.length) out.push(ALPHABET[b % ALPHABET.length]); if (out.length === 6) break; } return out.join(''); }
+function teacherId(request) { const id = request.headers.get('oai-authenticated-user-id')?.trim(); if (!id || id.length > 256) fail(401, 'teacher_auth_required', '請先使用教師帳號登入。'); return id; }
+function bearer(request) { const value = request.headers.get('authorization'); return value?.startsWith('Bearer ') ? value.slice(7).trim() : null; }
+function tokenParts(token) { const parts = token?.split('.'); if (!parts || parts.length !== 4 || parts[0] !== 'na1' || !UUID.test(parts[1]) || !UUID.test(parts[2]) || !/^[a-f0-9]{64}$/.test(parts[3])) fail(401, 'invalid_student_token', '學生憑證無效，請重新加入或請教師提供換機碼。'); return { roomId: parts[1], playerId: parts[2] }; }
+async function readBody(request) {
+  if (!/^application\/(?:[\w.-]+\+)?json(?:\s*;|$)/i.test(request.headers.get('content-type') || '')) fail(415, 'json_required', '請以 JSON 傳送資料。');
+  const length = Number(request.headers.get('content-length') || 0); if (length > 16384) fail(413, 'body_too_large', '請求資料超過大小限制。');
+  const reader = request.body?.getReader(); let size = 0, chunks = [];
+  if (reader) { while (true) { const next = await reader.read(); if (next.done) break; size += next.value.byteLength; if (size > 16384) { await reader.cancel(); fail(413, 'body_too_large', '請求資料超過大小限制。'); } chunks.push(next.value); } }
+  const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  let body; try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { fail(400, 'invalid_json', 'JSON 格式不正確。'); }
+  if (!record(body)) fail(400, 'invalid_json', '請求必須為 JSON 物件。');
+  if (!UUID.test(body.requestId || '')) fail(400, 'invalid_request_id', '每次操作需要有效的 requestId。');
+  return body;
+}
+function unpack(row) { if (!row) fail(404, 'room_not_found', '找不到這個課堂場次。'); try { row.data = JSON.parse(row.state_json); row.rules = JSON.parse(row.rules_json); } catch { fail(500, 'stored_data_invalid', '場次資料暫時無法讀取。'); } if (!Array.isArray(row.data.players) || !Array.isArray(row.data.groups)) fail(500, 'stored_data_invalid', '場次資料暫時無法讀取。'); return row; }
+async function byId(db, id) { return unpack(await db.prepare('SELECT * FROM classroom_rooms WHERE id = ?').bind(id).first()); }
+async function byCode(db, code) { return unpack(await db.prepare('SELECT * FROM classroom_rooms WHERE code = ?').bind(String(code).toUpperCase()).first()); }
+function ownedRoom(room, id) { if (room.teacher_id !== id) fail(403, 'room_forbidden', '你無權管理這個場次。'); }
+function publicRoom(room) { return { id: room.id, code: room.code, title: room.title, classId: room.class_id, capacity: room.capacity, status: room.status, stage: room.stage, revision: room.revision, assetMode: individualAssets(room) ? 'individual' : 'shared', turnPolicy: individualAssets(room) ? 'cyclic-one' : 'two-rounds', abilitiesEnabled: individualAssets(room), economyEnabled: economyEnabled(room), ...(economyEnabled(room) ? { economyRules: economyRules(room) } : {}), ...(firstLapRequired(room) ? { firstLapRequired: true } : {}), clientVersion: individualAssets(room) ? economyEnabled(room) ? 14 : 13 : null, turnsPerRound: 1, turnsPerStage: individualAssets(room) ? null : 2, groupCount: room.group_count, requestedGroupCount: room.group_count, actualGroupCount: room.data.groups.length, rules: clone(room.rules), createdAt: iso(room.created_at), updatedAt: iso(room.updated_at) }; }
+function activePlayerId(group) {
+  if (!group.memberIds.length) return null;
+  return group.turnPolicy === 'cyclic-one' || group.turnIndex < group.memberIds.length * 2 ? group.memberIds[group.turnIndex % group.memberIds.length] : null;
+}
+function publicAssets(owner) { return { vehicle: owner.vehicle, ownedVehicles: owner.ownedVehicles.slice(), diceCount: owner.diceCount, coins: owner.coins, totalEarned: owner.totalEarned, pos: owner.pos }; }
+function publicPlayer(room, player, now) {
+  const group = room.data.groups.find(g => g.id === player.groupId);
+  const pending = group?.pending;
+  const personal = individualAssets(room);
+  const status = !personal && player.answeredThisStage >= 2 ? 'complete' : pending?.playerId === player.id ? (['ability', 'choice', 'property'].includes(pending.status) ? 'choosing' : pending.status === 'revision' ? 'revising' : 'reading') : room.status !== 'active' || !group || activePlayerId(group) !== player.id ? 'waiting' : personal ? 'ready' : player.turnsUsed ? 'waiting' : 'not_started';
+  return { id: player.id, studentId: String(room.class_id) + String(player.seat).padStart(2, '0'), seat: player.seat, character: player.character, groupId: player.groupId || null, groupNumber: group ? room.data.groups.indexOf(group) + 1 : null, ...(personal ? { ...publicAssets(player), ...assetTotals(room, player, group), ...(firstLapRequired(room) ? { firstLapComplete: firstLapComplete(player) } : {}), ...abilityFields(player), abilityActive: Boolean(pending?.playerId === player.id && pending.ability && !['declined', 'unavailable'].includes(pending.ability.phase)) } : {}), turnsUsed: player.turnsUsed, answeredThisStage: player.answeredThisStage, correctThisStage: player.correctThisStage, totalAnswered: player.totalAnswered, correctTotal: player.correctTotal, stage: room.stage, revision: room.revision, status, lastSeen: iso(player.lastSeen), online: now - player.lastSeen < 90000 };
+}
+function publicGroup(room, group, now) {
+  const members = group.memberIds.map(id => publicPlayer(room, room.data.players.find(p => p.id === id), now));
+  const personal = individualAssets(room), round = Math.floor(group.turnIndex / group.memberIds.length) + 1;
+  return { id: group.id, name: group.name, memberIds: group.memberIds.slice(), members, activePlayerId: activePlayerId(group), ...(personal ? {} : { character: group.character, ...publicAssets(group) }), ...(economyEnabled(room) ? { properties: publicProperties(room, group) } : {}), turnPolicy: personal ? 'cyclic-one' : 'two-rounds', turnIndex: group.turnIndex, round: personal ? round : Math.min(2, round), turnsUsed: group.turnsUsed, totalTurns: personal ? null : group.memberIds.length * 2, answeredThisStage: members.reduce((n, p) => n + p.answeredThisStage, 0), correctThisStage: members.reduce((n, p) => n + p.correctThisStage, 0), stage: room.stage, revision: group.revision, status: !activePlayerId(group) ? 'complete' : ['ability', 'choice', 'property'].includes(group.pending?.status) ? 'choosing' : group.pending?.status === 'revision' ? 'revising' : group.pending ? 'reading' : personal ? 'ready' : 'waiting' };
+}
+function safeQuestion(question) {
+  const result = {}; for (const key of ['id', 'tile_id', 'tile_name', 'passage', 'question', 'options', 'image_assets', 'source']) if (question[key] !== undefined) result[key] = clone(question[key]);
+  if (question.zhuyin) { result.zhuyin = {}; for (const key of ['tile_name', 'passage', 'question', 'options']) if (question.zhuyin[key] !== undefined) result.zhuyin[key] = clone(question.zhuyin[key]); }
+  return result;
+}
+function questionRevision(turn) { return turn.questionRevision || (turn.questionId ? `legacy-v0.10:${turn.questionId}` : null); }
+function storedQuestion(room, turn) {
+  const revision = questionRevision(turn);
+  const question = revision?.startsWith('legacy-v0.10:')
+    ? LEGACY_BANK.find(q => q.id === turn.questionId)
+    : room.data.questionSnapshots?.[revision];
+  if (!question || question.id !== turn.questionId) fail(503, 'question_snapshot_unavailable', '這一回合的題目暫時無法讀取，請稍後重新連線。');
+  return question;
+}
+async function assignTurnQuestion(room, turn, question) {
+  if (!question) fail(503, 'question_bank_unavailable', '題目暫時無法讀取。');
+  const revision = await digest(JSON.stringify(question));
+  room.data.questionSnapshots ||= {};
+  // Repeated questions share one immutable snapshot inside this room.
+  room.data.questionSnapshots[revision] ||= clone(question);
+  turn.questionId = question.id; turn.questionRevision = revision;
+  if (turn.ability?.id === 'anne') {
+    const evidence = evidenceFor(question);
+    turn.ability.phase = evidence.length ? 'applied' : 'unavailable';
+    turn.ability.evidence = evidence;
+    if (evidence.length) countAbilityUse(room.data.players.find(player => player.id === turn.playerId), turn);
+  }
+}
+function publicPending(room, pending, bank) {
+  if (!pending) return null;
+  // Never spread a private pending turn. Revision state must not expose the
+  // stored answer, question solution or the next unrevealed event.
+  const result = {};
+  for (const key of ['id', 'playerId', 'seat', 'stage', 'sequence', 'status', 'faces', 'total', 'fromPos', 'rolledPos', 'finalPos', 'movementSteps', 'event', 'choiceTargets', 'ability', 'abilityUsed', 'property', 'tollReceipt', 'propertyReceipt', 'landLocked']) if (pending[key] !== undefined) result[key] = clone(pending[key]);
+  if (pending.status === 'revision' && pending.firstAttempt) result.revision = { firstSelectedIndex: pending.firstAttempt.selectedIndex, firstSelectedAnswer: pending.firstAttempt.selectedAnswer, attempt: 2 };
+  return { ...result, questionRevision: questionRevision(pending), question: pending.questionId ? safeQuestion(storedQuestion(room, pending)) : null };
+}
+function publicAnswer(room, answer) {
+  if (!answer || answer.finalized === false) return null;
+  return { ...clone(answer), questionRevision: questionRevision(answer), question: safeQuestion(storedQuestion(room, answer)) };
+}
+function stateFor(room, player, bank, now) { const group = room.data.groups.find(g => g.id === player.groupId); return { room: publicRoom(room), player: publicPlayer(room, player, now), group: group ? publicGroup(room, group, now) : null, pending: publicPending(room, group?.pending, bank), lastAnswer: publicAnswer(room, group?.lastAnswer) }; }
+function snapshot(room, now) { const players = room.data.players.map(p => publicPlayer(room, p, now)); return { ok: true, room: publicRoom(room), players, groups: room.data.groups.map(g => publicGroup(room, g, now)), summary: { joined: players.length, capacity: room.capacity, completed: individualAssets(room) ? null : players.filter(p => p.answeredThisStage >= 2).length, participated: players.filter(p => p.answeredThisStage > 0).length, answered: players.reduce((n, p) => n + p.answeredThisStage, 0), correct: players.reduce((n, p) => n + p.correctThisStage, 0), online: players.filter(p => p.online).length } }; }
+function groupingSignature(room) { return `${room.group_count}:` + room.data.players.map(p => p.id).sort().join(','); }
+function regroup(room, ctx) {
+  const result = balancedRandomGroups(room.data.players.map(p => p.id), room.group_count, () => ctx.random());
+  room.data.groups = result.groups.map(g => ({ ...g, memberIds: g.playerIds.slice(), ...(individualAssets(room) ? { turnPolicy: 'cyclic-one' } : { character: room.data.players.find(p => p.id === g.playerIds[0]).character, ...startingAssets() }), ...(economyEnabled(room) ? { properties: {} } : {}), turnIndex: 0, turnsUsed: 0, stage: room.stage, revision: 0, pending: null, lastAnswer: null, seen: [] }));
+  for (const player of room.data.players) player.groupId = room.data.groups.find(g => g.memberIds.includes(player.id))?.id || null;
+  room.data.groupingSignature = groupingSignature(room);
+}
+function replay(entries, body, kind, signature) { const found = entries.find(entry => entry.id === body.requestId); if (!found) return false; if (found.kind !== kind || found.signature !== signature) fail(409, 'idempotency_conflict', '同一操作編號不能用於不同內容。'); return true; }
+function remember(entries, body, kind, signature, now, transaction = null) { entries.push({ id: body.requestId, kind, signature, at: now, ...(transaction ? { transaction: clone(transaction) } : {}) }); if (entries.length > 64) entries.splice(0, entries.length - 64); }
+async function signature(kind, body) { const copy = { ...body }; delete copy.requestId; return digest(kind + ':' + JSON.stringify(copy)); }
+async function cas(db, room, now) {
+  const result = await db.prepare('UPDATE classroom_rooms SET status = ?, stage = ?, group_count = ?, state_json = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?').bind(room.status, room.stage, room.group_count, JSON.stringify(room.data), now, room.id, room.revision).run();
+  if (changes(result) !== 1) return false; room.revision++; room.updated_at = now; return true;
+}
+async function transact(db, id, ctx, operation) {
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const room = await byId(db, id), result = await operation(room);
+    if (result.readonly) return { room, result };
+    if (await cas(db, room, ctx.now())) return { room, result };
+    if (attempt > 2) await new Promise(resolve => setTimeout(resolve, Math.min(attempt, 8)));
+  }
+  fail(409, 'revision_conflict', '場次剛有其他更新，請重試同一次操作。');
+}
+function authenticatePlayer(room, parts, tokenHash) { const player = room.data.players.find(p => p.id === parts.playerId); if (!player || player.tokenHash !== tokenHash) fail(401, 'invalid_student_token', '學生憑證已失效，請重新加入或使用換機碼。'); return player; }
+function canAct(room, player) {
+  if (room.status !== 'active') fail(409, 'room_not_active', room.status === 'paused' ? '教師已暫停場次。' : room.status === 'ended' ? '場次已結束。' : '請等待教師開始。');
+  const group = room.data.groups.find(g => g.id === player.groupId);
+  if (!group) fail(409, 'group_not_assigned', '尚未完成分組。');
+  if (activePlayerId(group) !== player.id) fail(403, 'not_your_turn', '目前輪到其他組員操作，請一起閱讀並等待輪序。');
+  return group;
+}
+const pick = (items, ctx) => items[Math.floor(ctx.random() * items.length)];
+function shuffled(items, ctx) { const out = items.slice(); for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(ctx.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; } return out; }
+function chooseQuestion(room, group, bank, ctx, tile = null, kind = null) {
+  const level = classDetails(room.class_id).level, all = bank.filter(q => q.level === level);
+  if (!all.length) fail(503, 'question_bank_unavailable', '此學段題庫尚未可用。');
+  let pool = tile === null ? all : all.filter(q => Number(q.tile_id) === tile);
+  if (kind) pool = all.filter(q => {
+    const t = Number(q.tile_id), words = q.passage + ' ' + q.question;
+    if (kind === 'truth') return q.options.length === 2;
+    if (kind === 'image') return q.image_assets?.length;
+    if (kind === 'compare') return [1, 8, 16, 24, 25, 26, 28, 30].includes(t) && /比較|不同|相同|哪一|哪項|何者|哪個/.test(q.question);
+    if (kind === 'taiwan') return /臺灣|台灣|李安|蕭青陽/.test(words);
+    if (kind === 'history') return [2, 9, 10, 11, 12, 14, 15, 22, 23, 25, 27, 30].includes(t);
+    return true;
+  });
+  const fresh = pool.filter(q => !group.seen.includes(q.id)), anyFresh = all.filter(q => !group.seen.includes(q.id));
+  const chosen = pick(fresh.length ? fresh : anyFresh.length ? anyFresh : pool.length ? pool : all, ctx);
+  if (!group.seen.includes(chosen.id)) group.seen.push(chosen.id);
+  return chosen.id;
+}
+async function makeTurn(room, player, group, count, bank, ctx) {
+  const assets = assetHolder(room, player, group);
+  const faces = Array.from({ length: count }, () => 1 + Math.floor(ctx.random() * 6)), total = faces.reduce((sum, n) => sum + n, 0), rolledPos = mod(assets.pos + total);
+  const turn = { id: ctx.uuid(), playerId: player.id, seat: player.seat, stage: room.stage, sequence: group.turnIndex + 1, status: 'question', faces, total, fromPos: assets.pos, rolledPos, finalPos: rolledPos, event: null, choiceTargets: [], questionId: null };
+  if (individualAssets(room) && player.abilityReady === true) {
+    player.abilityReady = false;
+    turn.ability = { ...abilityFor(player.character), phase: 'active' };
+    turn.abilityUsed = false;
+    if (turn.ability.kind === 'movement') {
+      turn.status = 'ability'; turn.finalPos = null; turn.movementSteps = null;
+      turn.ability.phase = 'choose'; turn.ability.options = movementOptions(turn);
+    }
+  }
+  if (turn.status !== 'ability') await settleLanding(room, player, group, turn, total, bank, ctx);
+  assets.diceCount = count; group.pending = turn; group.turnsUsed++; group.revision++; player.turnsUsed++;
+  return turn.tollReceipt || null;
+}
+function settleProperty(room, player, group, turn, bank, ctx) {
+  if (!economyEnabled(room) || turn.status !== 'question' || !PROPERTY_TILES.includes(turn.finalPos)) return null;
+  // A turn settles only its final destination, never the intermediate chance
+  // tile or an unconfirmed ability option. Replay returns the saved receipt.
+  if (turn.propertySettled) return null;
+  turn.propertySettled = true;
+  const tileIndex = turn.finalPos, rules = economyRules(room), property = propertyAt(group, tileIndex);
+  if (property && property.ownerId !== player.id) {
+    const owner = room.data.players.find(person => person.id === property.ownerId && group.memberIds.includes(person.id));
+    if (!owner) fail(500, 'stored_data_invalid', '土地持有人資料暫時無法讀取。');
+    const required = rules.tolls[property.level], amount = Math.min(player.coins, required);
+    if (!Number.isSafeInteger(required) || !Number.isSafeInteger(amount) || amount < 0
+      || !Number.isSafeInteger(owner.coins + amount)
+      || !Number.isSafeInteger(assetTotals(room, owner, group).totalAssets + amount)
+      || !Number.isSafeInteger((owner.tollsReceived || 0) + amount)
+      || !Number.isSafeInteger((player.tollsPaid || 0) + amount)) fail(409, 'balance_limit', '遊戲幣數值已達可處理上限。');
+    player.coins -= amount; owner.coins += amount;
+    player.tollsPaid = (player.tollsPaid || 0) + amount;
+    owner.tollsReceived = (owner.tollsReceived || 0) + amount;
+    turn.tollReceipt = { id: `${turn.id}:toll`, type: 'toll', turnId: turn.id,
+      playerId: player.id, character: player.character, payeeId: owner.id,
+      payeeSeat: owner.seat, tileIndex, level: property.level, required, amount,
+      coinsAfter: player.coins, payeeCoinsAfter: owner.coins, at: iso(ctx.now()) };
+    return turn.tollReceipt;
+  }
+  if (!property && firstLapRequired(room) && !firstLapComplete(player)) {
+    turn.landLocked = true;
+    return null;
+  }
+  if (property?.level === rules.maxLevel) return null;
+  const action = !property ? 'buy' : property.level === 0 ? 'build' : 'upgrade';
+  const cost = action === 'buy' ? rules.landPrice : action === 'build' ? rules.housePrice : rules.upgradePrice;
+  const owner = property ? room.data.players.find(person => person.id === property.ownerId) : null;
+  turn.property = {
+    tileIndex, name: bank.find(question => Number(question.tile_id) === tileIndex)?.tile_name || `第 ${tileIndex + 1} 格`,
+    ownerId: property?.ownerId || null, ownerSeat: owner?.seat ?? null,
+    level: property?.level ?? 0, action, cost,
+    toll: rules.tolls[property?.level ?? 0], canAfford: player.coins >= cost
+  };
+  turn.status = 'property';
+  return null;
+}
+async function settleLanding(room, player, group, turn, steps, bank, ctx) {
+  const assets = assetHolder(room, player, group), rolledPos = mod(turn.fromPos + steps);
+  advanceFirstLap(room, player, steps);
+  turn.movementSteps = steps; turn.rolledPos = rolledPos; turn.finalPos = rolledPos;
+  turn.status = 'question'; turn.event = null; turn.choiceTargets = [];
+  if ([5, 21].includes(rolledPos)) {
+    const index = Math.floor(ctx.random() * 6);
+    const events = [
+      { type: 'chance', title: '順風旅行', detail: '向前移動3格', step: 3 },
+      { type: 'chance', title: '走錯路了', detail: '向後移動2格', step: -2 },
+      { type: 'chance', title: '北美特快車', detail: '前往一個國旗挑戰格' },
+      { type: 'chance', title: '乘風而行', detail: '前往隨機知識格' },
+      { type: 'chance', title: '荒野探險', detail: '前往荒野公園' },
+      { type: 'chance', title: '我的旅程', detail: '選擇一個目的地' }
+    ];
+    turn.event = events[index];
+    if (index < 2) turn.finalPos = mod(rolledPos + turn.event.step);
+    else if (index < 5) { turn.finalPos = pick(index === 2 ? [8, 16, 24] : index === 3 ? KNOWLEDGE : [17, 18, 19, 20], ctx); turn.event.target = turn.finalPos; }
+    else { turn.status = 'choice'; turn.finalPos = null; turn.choiceTargets = shuffled(KNOWLEDGE, ctx).slice(0, 3); }
+    if (turn.finalPos !== null)
+      advanceFirstLap(room, player, turn.event.step ?? destinationSteps(rolledPos, turn.finalPos));
+  } else if ([13, 29].includes(rolledPos)) {
+    const event = pick([['閱讀判斷', 'truth'], ['火眼金睛', 'image'], ['北美比一比', 'compare'], ['臺灣連線', 'taiwan'], ['時光旅行', 'history'], ['神祕寶箱', 'random']], ctx);
+    turn.event = { type: 'fate', title: event[0], detail: '閱讀資料並完成挑戰', kind: event[1] };
+  }
+  if (turn.status === 'question') {
+    const questionId = chooseQuestion(room, group, bank, ctx, KNOWLEDGE.includes(turn.finalPos) ? turn.finalPos : null, turn.event?.type === 'fate' ? turn.event.kind : null);
+    await assignTurnQuestion(room, turn, bank.find(q => q.id === questionId));
+  }
+  assets.pos = turn.finalPos ?? rolledPos;
+  return settleProperty(room, player, group, turn, bank, ctx);
+}
+function answerResult(question, turn, player, index, correct, reward, duplicateReward) {
+  return { turnId: turn.id, questionId: question.id, questionRevision: questionRevision(turn), questionText: question.question, selectedAnswer: question.options[index], firstSelectedIndex: index, firstSelectedAnswer: question.options[index], playerId: player.id, seat: player.seat, stage: turn.stage, correct, selectedIndex: index, correctIndex: question.correct_index, correctAnswer: question.correct_answer, explanation: question.explanation, zhuyin: { correct_answer: question.zhuyin?.correct_answer || null, explanation: question.zhuyin?.explanation || null }, reward, duplicateReward,
+    finalized: true, revised: false, revisionCorrect: null, revisionSelectedIndex: null, revisionSelectedAnswer: null, revisionReward: 0, revisionCancelled: false,
+    abilityId: turn.ability?.id || null, abilityName: turn.ability?.name || null, abilityUsed: turn.abilityUsed === true,
+    ...(turn.tollReceipt ? { tollReceipt: clone(turn.tollReceipt) } : {}),
+    ...(turn.propertyReceipt ? { propertyReceipt: clone(turn.propertyReceipt) } : {}) };
+}
+function awardCoins(assets, player, question, reward) {
+  if (!Number.isSafeInteger(assets.coins + reward) || !Number.isSafeInteger(assets.totalEarned + reward)) fail(409, 'balance_limit', '遊戲幣數值已達可處理上限。');
+  assets.coins += reward; assets.totalEarned += reward;
+  if (reward && !player.rewarded.includes(question.id)) player.rewarded.push(question.id);
+}
+function finishTurn(group, answer) {
+  group.lastAnswer = answer; group.pending = null; group.turnIndex++; group.revision++;
+}
+function cancelPendingRevisions(room, reason) {
+  for (const group of room.data.groups) {
+    if (group.pending?.status !== 'revision') continue;
+    const player = room.data.players.find(p => p.id === group.pending.playerId);
+    const history = player?.history.find(item => item.turnId === group.pending.id && item.completed === false);
+    if (!history) fail(500, 'stored_data_invalid', '修訂作答紀錄暫時無法讀取。');
+    history.completed = true;
+    Object.assign(history.answer, { finalized: true, revisionCancelled: true, revisionCancelledReason: reason });
+    finishTurn(group, history.answer);
+  }
+}
+async function createRoom(request, env, body, ctx) {
+  const owner = teacherId(request), details = classDetails(body.classId), capacity = body.capacity ?? details.capacityMax, groupCount = body.groupCount ?? 6;
+  if (!integer(capacity, 1, details.capacityMax)) fail(400, 'invalid_capacity', '場次人數上限不符合此班級範圍。');
+  if (!integer(groupCount, 1, 40)) fail(400, 'invalid_group_count', '組數需為1至40的整數。');
+  if (body.economyEnabled !== undefined && typeof body.economyEnabled !== 'boolean') fail(400, 'invalid_economy_mode', '土地交易設定需為有效的開關。');
+  const title = typeof body.title === 'string' ? body.title.trim() : '北美課堂冒險'; if (!title || title.length > 120) fail(400, 'invalid_title', '場次名稱需為1至120字。');
+  const rules = validateRules(body.rules), stamp = await signature('create_room', { ...body, title, capacity, groupCount, rules });
+  const previous = await env.DB.prepare('SELECT * FROM classroom_rooms WHERE teacher_id = ? AND create_request_id = ?').bind(owner, body.requestId).first();
+  if (previous) { if (previous.create_fingerprint !== stamp) fail(409, 'idempotency_conflict', '同一操作編號不能建立不同場次。'); return json({ ok: true, room: publicRoom(unpack(previous)) }); }
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const id = ctx.uuid(), code = roomCode(), time = ctx.now(), state = { assetMode: 'individual', economyEnabled: body.economyEnabled === true, players: [], groups: [], teacherMutations: [], groupingSignature: '' };
+    try {
+      await env.DB.prepare('INSERT INTO classroom_rooms (id, code, teacher_id, title, class_id, capacity, status, stage, group_count, rules_json, state_json, revision, create_request_id, create_fingerprint, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)').bind(id, code, owner, title, body.classId, capacity, 'lobby', 1, groupCount, JSON.stringify(rules), JSON.stringify(state), body.requestId, stamp, time, time).run();
+      return json({ ok: true, room: publicRoom(await byId(env.DB, id)) }, 201);
+    } catch (error) {
+      const found = await env.DB.prepare('SELECT * FROM classroom_rooms WHERE teacher_id = ? AND create_request_id = ?').bind(owner, body.requestId).first();
+      if (found) { if (found.create_fingerprint !== stamp) fail(409, 'idempotency_conflict', '同一操作編號不能建立不同場次。'); return json({ ok: true, room: publicRoom(unpack(found)) }); }
+      if (!/unique|constraint/i.test(String(error))) throw error;
+    }
+  }
+  fail(503, 'room_code_unavailable', '暫時無法建立場次，請重試。');
+}
+async function roomAction(request, env, id, body, ctx) {
+  const owner = teacherId(request), stamp = await signature('room_action', body);
+  const output = await transact(env.DB, id, ctx, async room => {
+    ownedRoom(room, owner);
+    if (replay(room.data.teacherMutations, body, 'room_action', stamp)) return { readonly: true };
+    const action = body.action;
+    if (action === 'shuffle_groups') { if (room.status !== 'lobby') fail(409, 'groups_locked', '開局後組別與輪序已固定。'); if (body.groupCount !== undefined) { if (!integer(body.groupCount, 1, 40)) fail(400, 'invalid_group_count', '組數需為1至40。'); room.group_count = body.groupCount; } regroup(room, ctx); }
+    else if (action === 'start') {
+      if (room.status !== 'lobby') fail(409, 'invalid_room_status', '只有等待中的場次可以開始。');
+      if (!room.data.players.length) fail(409, 'no_participants', '請先讓學生加入。');
+      if (room.data.groupingSignature !== groupingSignature(room)) regroup(room, ctx);
+      if (firstLapRequired(room)) room.data.firstLapRequired = true;
+      room.status = 'active';
+    }
+    else if (action === 'pause') { if (room.status !== 'active') fail(409, 'invalid_room_status', '只有進行中的場次可以暫停。'); room.status = 'paused'; }
+    else if (action === 'resume') { if (room.status !== 'paused') fail(409, 'invalid_room_status', '只有暫停的場次可以繼續。'); room.status = 'active'; }
+    else if (action === 'end') { cancelPendingRevisions(room, 'room_ended'); room.status = 'ended'; }
+    else if (action === 'next_stage') {
+      if (!['active', 'paused'].includes(room.status)) fail(409, 'invalid_room_status', individualAssets(room) ? '目前不能開始新段落。' : '目前不能開啟下一局。');
+      const remaining = room.data.players.filter(p => individualAssets(room) ? p.answeredThisStage < 1 || room.data.groups.some(g => g.pending?.playerId === p.id) : p.answeredThisStage < 2).map(p => ({ id: p.id, seat: p.seat, answeredThisStage: p.answeredThisStage }));
+      if (remaining.length && body.force !== true) fail(409, 'participants_incomplete', individualAssets(room) ? '仍有學生尚未作答，或有進行中的題目；確認後可開始新段落。' : '仍有學生未完成本局，確認後可強制開啟下一局。', { remaining });
+      cancelPendingRevisions(room, 'next_stage');
+      room.stage++;
+      for (const p of room.data.players) { p.turnsUsed = 0; p.answeredThisStage = 0; p.correctThisStage = 0; }
+      for (const g of room.data.groups) { g.turnIndex = 0; g.turnsUsed = 0; g.pending = null; g.lastAnswer = null; g.stage = room.stage; g.revision++; }
+    } else fail(400, 'invalid_action', '不支援這項教師操作。');
+    remember(room.data.teacherMutations, body, 'room_action', stamp, ctx.now()); return {};
+  });
+  return json(snapshot(output.room, ctx.now()));
+}
+async function issueRecovery(request, env, id, pid, body, ctx) {
+  const owner = teacherId(request), stamp = await signature('recovery', body), code = await recoveryCode(env, id, pid, body.requestId), hash = await digest(code);
+  const output = await transact(env.DB, id, ctx, async room => {
+    ownedRoom(room, owner); const player = room.data.players.find(p => p.id === pid); if (!player) fail(404, 'player_not_found', '找不到這位學生。');
+    if (replay(player.mutations, body, 'recovery', stamp)) { if (player.recovery?.requestId !== body.requestId || !player.recovery.hash) fail(409, 'recovery_used', '這組換機碼已使用或已被取代，請重新產生。'); if (player.recovery.expiresAt <= ctx.now()) fail(410, 'recovery_expired', '換機碼已過期，請重新產生。'); return { readonly: true, expiresAt: player.recovery.expiresAt }; }
+    player.recovery = { requestId: body.requestId, hash, expiresAt: ctx.now() + 600000, attempts: 0 }; remember(player.mutations, body, 'recovery', stamp, ctx.now()); return { expiresAt: player.recovery.expiresAt };
+  });
+  return json({ ok: true, recoveryCode: code, expiresAt: iso(output.result.expiresAt) });
+}
+async function joinRoom(request, env, code, body, ctx, bank) {
+  const initial = await byCode(env.DB, code), details = classDetails(initial.class_id);
+  requireClassroomClient(request, initial);
+  if (!integer(body.seat, 1, details.seatMax) || !integer(body.character, 0, 5)) fail(400, 'invalid_student', '座號或角色不正確。');
+  const suppliedToken = bearer(request), suppliedHash = suppliedToken ? await digest(suppliedToken) : null, stamp = await signature('join', body);
+  const codeValue = typeof body.recoveryCode === 'string' ? body.recoveryCode.trim().toUpperCase() : null;
+  const codeHash = codeValue ? await digest(codeValue) : null;
+  const newId = ctx.uuid();
+  const output = await transact(env.DB, initial.id, ctx, async room => {
+    const existing = room.data.players.find(p => p.seat === body.seat);
+    if (existing) {
+      if (suppliedHash && existing.tokenHash === suppliedHash) return { readonly: true, playerId: existing.id, token: suppliedToken };
+      if (existing.tokenRequestId === body.requestId) {
+        if (existing.tokenRequestSignature !== stamp) fail(409, 'idempotency_conflict', '同一加入編號不能用於不同內容。');
+        const token = await studentToken(env, room.id, existing.id, body.requestId);
+        if (existing.tokenHash === await digest(token)) return { readonly: true, playerId: existing.id, token };
+      }
+      if (!codeHash) fail(409, 'seat_taken', '此座號已有人使用，請使用原裝置或向教師索取換機碼。');
+      const recovery = existing.recovery;
+      if (!recovery?.hash) fail(409, 'invalid_recovery_code', '換機碼無效或已使用。');
+      if (recovery.expiresAt <= ctx.now()) fail(410, 'recovery_expired', '換機碼已過期，請向教師重新索取。');
+      if (recovery.attempts >= 5) fail(429, 'recovery_locked', '換機碼嘗試次數過多，請教師重新產生。');
+      if (recovery.hash !== codeHash) { recovery.attempts++; return { error: { status: recovery.attempts >= 5 ? 429 : 403, code: recovery.attempts >= 5 ? 'recovery_locked' : 'invalid_recovery_code', message: '換機碼不正確，請確認教師提供的代碼。' } }; }
+      const token = await studentToken(env, room.id, existing.id, body.requestId);
+      existing.tokenHash = await digest(token); existing.tokenRequestId = body.requestId; existing.tokenRequestSignature = stamp; existing.recovery.hash = null; existing.lastSeen = ctx.now(); return { playerId: existing.id, token };
+    }
+    if (room.status !== 'lobby') fail(409, 'room_started', '場次已開局，名單固定；請教師另開場次。');
+    if (room.data.players.length >= room.capacity) fail(409, 'room_full', '場次已達人數上限。');
+    const token = await studentToken(env, room.id, newId, body.requestId);
+    room.data.players.push({ id: newId, seat: body.seat, character: body.character, groupId: null, ...(individualAssets(room) ? startingAssets() : {}), joinedAt: ctx.now(), lastSeen: ctx.now(), tokenHash: await digest(token), tokenRequestId: body.requestId, tokenRequestSignature: stamp, recovery: null, mutations: [], rewarded: [], history: [], turnsUsed: 0, answeredThisStage: 0, correctThisStage: 0, totalAnswered: 0, correctTotal: 0 });
+    regroup(room, ctx); return { playerId: newId, token };
+  });
+  if (output.result.error) { const error = output.result.error; fail(error.status, error.code, error.message); }
+  const player = output.room.data.players.find(p => p.id === output.result.playerId);
+  return json({ ok: true, token: output.result.token, state: stateFor(output.room, player, bank, ctx.now()) });
+}
+async function studentRequest(request, env, action, body, ctx, bank) {
+  const token = bearer(request), parts = tokenParts(token), hash = await digest(token);
+  if (action === 'state') {
+    let room = await byId(env.DB, parts.roomId), player = authenticatePlayer(room, parts, hash);
+    requireClassroomClient(request, room);
+    if (ctx.now() - player.lastSeen >= 30000) { player.lastSeen = ctx.now(); if (!await cas(env.DB, room, ctx.now())) { room = await byId(env.DB, parts.roomId); player = authenticatePlayer(room, parts, hash); } }
+    return json({ ok: true, state: stateFor(room, player, bank, ctx.now()) });
+  }
+  const stamp = await signature(action, body);
+  const output = await transact(env.DB, parts.roomId, ctx, async room => {
+    const player = authenticatePlayer(room, parts, hash);
+    requireClassroomClient(request, room);
+    if (replay(player.mutations, body, action, stamp)) { const previous = action === 'answer' ? player.history.find(a => a.turnId === body.turnId) : null; return { readonly: true, replayed: true, playerId: player.id, answer: previous?.completed === false ? null : previous?.answer, transaction: player.mutations.find(entry => entry.id === body.requestId)?.transaction || null }; }
+    if (action === 'answer') { const previous = player.history.find(a => a.turnId === body.turnId); if (previous && previous.completed !== false) return { readonly: true, replayed: true, playerId: player.id, answer: previous.answer }; }
+    const group = canAct(room, player), assets = assetHolder(room, player, group); let completedAnswer = null, completedTransaction = null;
+    if (action === 'roll') {
+      if (group.pending) fail(409, 'pending_turn', '請先完成目前的閱讀挑戰。');
+      if (!individualAssets(room) && (player.turnsUsed >= 2 || group.turnIndex >= group.memberIds.length * 2)) fail(409, 'turn_limit', '本局的兩次挑戰已完成，請等待教師開啟下一局。');
+      if (!integer(body.diceCount, 1, VEHICLES[assets.vehicle])) fail(400, 'invalid_dice_count', '骰子數超過目前載具上限。');
+      completedTransaction = await makeTurn(room, player, group, body.diceCount, bank, ctx);
+    } else if (action === 'ability') {
+      const pending = group.pending;
+      if (!individualAssets(room) || !pending || pending.id !== body.turnId || pending.stage !== room.stage || pending.playerId !== player.id) fail(409, 'invalid_turn', '這個能力回合已變更，請重新載入。');
+      if (pending.status !== 'ability' || pending.ability?.kind !== 'movement') fail(409, 'ability_unavailable', '目前沒有待選擇的移動能力。');
+      if (body.action === 'reroll') {
+        if (pending.ability.id !== 'tom') fail(400, 'invalid_ability_action', '這位角色沒有重擲能力。');
+        if (pending.ability.reroll) fail(409, 'ability_already_rolled', '這次已經重擲一顆骰子，請選擇要保留的點數。');
+        if (!integer(body.dieIndex, 0, pending.faces.length - 1)) fail(400, 'invalid_die', '請選擇其中一顆骰子。');
+        pending.ability.reroll = { dieIndex: body.dieIndex, original: pending.faces[body.dieIndex], newValue: 1 + Math.floor(ctx.random() * 6) };
+        pending.ability.phase = 'rerolled'; pending.ability.options = movementOptions(pending);
+        countAbilityUse(player, pending);
+      } else if (body.action === 'choose') {
+        const choice = movementOptions(pending).find(option => option.id === body.choice);
+        if (!choice) fail(400, 'invalid_ability_choice', '請從這次能力提供的選項中選擇。');
+        if (!['original', 'normal', 'forward'].includes(choice.id)) countAbilityUse(player, pending);
+        pending.ability.selectedChoice = choice.id;
+        pending.ability.phase = pending.abilityUsed ? 'applied' : 'declined';
+        pending.faces = choice.faces.slice(); pending.total = choice.faces.reduce((sum, value) => sum + value, 0);
+        completedTransaction = await settleLanding(room, player, group, pending, choice.steps, bank, ctx);
+      } else fail(400, 'invalid_ability_action', '角色能力操作不正確。');
+      group.revision++;
+    } else if (action === 'destination') {
+      const pending = group.pending;
+      if (!pending || pending.id !== body.turnId || pending.stage !== room.stage || pending.playerId !== player.id) fail(409, 'invalid_turn', '這個回合已變更，請重新載入。');
+      if (pending.status !== 'choice' || !pending.choiceTargets.includes(body.destination)) fail(400, 'invalid_destination', '請從機會卡提供的目的地中選擇。');
+      advanceFirstLap(room, player, destinationSteps(pending.rolledPos, body.destination));
+      pending.finalPos = body.destination; pending.event.target = body.destination; pending.status = 'question';
+      const questionId = chooseQuestion(room, group, bank, ctx, body.destination);
+      await assignTurnQuestion(room, pending, bank.find(q => q.id === questionId));
+      assets.pos = body.destination;
+      completedTransaction = settleProperty(room, player, group, pending, bank, ctx);
+      group.revision++;
+    } else if (action === 'property') {
+      if (!economyEnabled(room)) fail(409, 'economy_unavailable', '這個場次沒有開啟土地交易。');
+      const pending = group.pending;
+      if (!pending || pending.id !== body.turnId || pending.stage !== room.stage || pending.playerId !== player.id) fail(409, 'invalid_turn', '這個土地回合已變更，請重新載入。');
+      if (pending.status !== 'property' || !pending.property) fail(409, 'property_unavailable', '目前沒有待確認的土地交易。');
+      const offer = pending.property;
+      if (!['buy', 'build', 'upgrade', 'skip'].includes(body.action)) fail(400, 'invalid_property_action', '土地操作不正確。');
+      if (body.action !== 'skip') {
+        if (body.action !== offer.action) fail(409, 'property_action_mismatch', '請選擇目前可進行的土地操作。');
+        if (body.action === 'buy' && firstLapRequired(room) && !firstLapComplete(player))
+          fail(409, 'first_lap_required', '完成自己的第一圈後才可購買土地。');
+        const property = propertyAt(group, offer.tileIndex), rules = economyRules(room);
+        if (!PROPERTY_TILES.includes(offer.tileIndex) || offer.tileIndex !== pending.finalPos) fail(409, 'property_unavailable', '目前落點不開放土地交易。');
+        if (body.action === 'buy' ? Boolean(property) : !property || property.ownerId !== player.id || property.level !== (body.action === 'build' ? 0 : 1)) fail(409, 'property_changed', '土地狀態已更新，請重新載入。');
+        const cost = body.action === 'buy' ? rules.landPrice : body.action === 'build' ? rules.housePrice : rules.upgradePrice;
+        if (assets.coins < cost) fail(409, 'insufficient_coins', '遊戲幣不足。', { required: cost, coins: assets.coins });
+        assets.coins -= cost;
+        group.properties ||= {};
+        if (body.action === 'buy') group.properties[offer.tileIndex] = { ownerId: player.id, level: 0, invested: cost };
+        else { property.level++; property.invested += cost; }
+        const bought = propertyAt(group, offer.tileIndex);
+        completedTransaction = { id: `${pending.id}:property`, type: { buy: 'landPurchase', build: 'houseBuild', upgrade: 'houseUpgrade' }[body.action],
+          turnId: pending.id, playerId: player.id, character: player.character,
+          tileIndex: offer.tileIndex, level: bought.level, amount: cost, coinsAfter: assets.coins, at: iso(ctx.now()) };
+        pending.propertyReceipt = clone(completedTransaction);
+      }
+      delete pending.property;
+      pending.status = 'question'; group.revision++;
+    } else if (action === 'answer') {
+      const pending = group.pending;
+      if (!pending || pending.id !== body.turnId || pending.stage !== room.stage || pending.playerId !== player.id) fail(409, 'invalid_turn', '這個回合已結束或被教師切換。');
+      if (pending.status === 'property') fail(409, 'property_required', '請先確認土地操作或略過，再開始閱讀挑戰。');
+      if (!['question', 'revision'].includes(pending.status)) fail(409, 'destination_required', '請先完成移動能力及目的地選擇。');
+      if (body.questionRevision !== questionRevision(pending)) fail(409, 'question_version_mismatch', '題目版本已更新，請重新整理頁面後再作答；本次尚未計分。');
+      const question = storedQuestion(room, pending);
+      if (!integer(body.optionIndex, 0, question.options.length - 1)) fail(400, 'invalid_option', '作答選項不正確。');
+      if (pending.status === 'revision') {
+        if (body.attempt !== 2) fail(409, 'revision_required', '首次作答已保存，請使用這次修訂機會送出答案。');
+        const history = player.history.find(item => item.turnId === pending.id && item.completed === false);
+        if (!history || !pending.firstAttempt || pending.ability?.id !== 'jo') fail(500, 'stored_data_invalid', '修訂作答紀錄暫時無法讀取。');
+        const correct = body.optionIndex === question.correct_index, duplicateReward = correct && player.rewarded.includes(question.id);
+        // Coins are integers. An odd base reward rounds down for the revision.
+        const reward = correct && !duplicateReward ? Math.floor(room.rules.reward / 2) : 0;
+        awardCoins(assets, player, question, reward);
+        player.revisionAttempts = abilityFields(player).revisionAttempts + 1;
+        if (correct) player.revisionCorrect = abilityFields(player).revisionCorrect + 1;
+        completedAnswer = { ...history.answer, finalized: true, revised: true, revisionCorrect: correct, revisionSelectedIndex: body.optionIndex, revisionSelectedAnswer: question.options[body.optionIndex], revisionReward: reward, reward, duplicateReward, revisionCancelled: false };
+        Object.assign(history, { completed: true, revisedAt: ctx.now(), coinsAfter: assets.coins, answer: completedAnswer });
+        finishTurn(group, completedAnswer);
+      } else {
+        if (body.attempt !== undefined && body.attempt !== 1) fail(400, 'invalid_attempt', '這一題尚未開啟修訂機會。');
+        const correct = body.optionIndex === question.correct_index, duplicateReward = correct && player.rewarded.includes(question.id), reward = correct && !duplicateReward ? room.rules.reward : 0;
+        awardCoins(assets, player, question, reward);
+        player.totalAnswered++; player.answeredThisStage++; if (correct) { player.correctTotal++; player.correctThisStage++; }
+        const abilityTriggered = individualAssets(room) ? recordFirstAnswer(player, correct) : false;
+        if (!correct && pending.ability?.id === 'jo') countAbilityUse(player, pending);
+        completedAnswer = { ...answerResult(question, pending, player, body.optionIndex, correct, reward, duplicateReward), abilityTriggered, correctStreakAfter: individualAssets(room) ? abilityFields(player).correctStreak : null, abilityReadyAfter: individualAssets(room) && player.abilityReady === true };
+        const history = { turnId: pending.id, sequence: pending.sequence, stage: room.stage, answeredAt: ctx.now(), coinsAfter: assets.coins, assetMode: individualAssets(room) ? 'individual' : 'shared', completed: true, answer: completedAnswer };
+        player.history.push(history);
+        if (!correct && pending.ability?.id === 'jo') {
+          pending.firstAttempt = { selectedIndex: body.optionIndex, selectedAnswer: question.options[body.optionIndex], answeredAt: ctx.now() };
+          pending.status = 'revision'; pending.ability.phase = 'revision';
+          history.completed = false; completedAnswer.finalized = false;
+          completedAnswer = null; group.revision++;
+        } else finishTurn(group, completedAnswer);
+      }
+    } else if (action === 'vehicle') {
+      if (group.pending) fail(409, 'pending_turn', '請先完成閱讀挑戰再換車。');
+      if (!Object.hasOwn(VEHICLES, body.vehicle)) fail(400, 'invalid_vehicle', '載具不正確。');
+      const previousVehicle = assets.vehicle; let cost = 0;
+      if (body.action === 'purchase') {
+        if (assets.ownedVehicles.includes(body.vehicle)) fail(409, 'already_owned', '已擁有這台載具。');
+        if (body.vehicle === 'jeep' && !assets.ownedVehicles.includes('snowmobile')) fail(409, 'vehicle_locked', '請先取得雪地摩托車。');
+        cost = body.vehicle === 'snowmobile' ? room.rules.snowmobilePrice : room.rules.jeepPrice;
+        if (assets.coins < cost) fail(409, 'insufficient_coins', '遊戲幣不足。', { required: cost, coins: assets.coins });
+        assets.coins -= cost; assets.ownedVehicles.push(body.vehicle); assets.vehicle = body.vehicle;
+      } else if (body.action === 'equip') { if (!assets.ownedVehicles.includes(body.vehicle)) fail(409, 'vehicle_not_owned', '尚未擁有這台載具。'); assets.vehicle = body.vehicle; }
+      else fail(400, 'invalid_action', '換車操作不正確。');
+      assets.diceCount = Math.min(assets.diceCount, VEHICLES[assets.vehicle]); group.revision++;
+      if (body.action === 'purchase' || previousVehicle !== assets.vehicle) completedTransaction = {
+        id: `${body.requestId}:vehicle`, type: body.action === 'purchase' ? 'vehiclePurchase' : 'vehicleEquip',
+        playerId: player.id, character: player.character, vehicle: assets.vehicle,
+        amount: cost, coinsAfter: assets.coins, at: iso(ctx.now())
+      };
+    } else fail(404, 'not_found', '找不到這個API。');
+    player.lastSeen = ctx.now(); remember(player.mutations, body, action, stamp, ctx.now(), completedTransaction); return { playerId: player.id, answer: completedAnswer, transaction: completedTransaction };
+  });
+  const player = output.room.data.players.find(p => p.id === output.result.playerId), result = { ok: true, state: stateFor(output.room, player, bank, ctx.now()), replayed: output.result.replayed === true, transaction: output.result.transaction || null };
+  if (action === 'answer') result.lastAnswer = publicAnswer(output.room, output.result.answer);
+  return json(result);
+}
+function csvCell(value) { let text = String(value ?? ''); if (/^[=+@\-\t\r]/.test(text)) text = "'" + text; return '"' + text.replaceAll('"', '""') + '"'; }
+function playerHistory(room, player) {
+  return player.history.slice().sort((a, b) => b.answeredAt - a.answeredAt || b.stage - a.stage || b.sequence - a.sequence).map(history => {
+    const answer = clone(history.answer), question = storedQuestion(room, answer);
+    delete answer.question;
+    answer.questionText ??= question.question;
+    answer.selectedAnswer ??= question.options[answer.selectedIndex];
+    answer.firstSelectedIndex ??= answer.selectedIndex;
+    answer.firstSelectedAnswer ??= answer.selectedAnswer;
+    return { ...answer, sequence: history.sequence, answeredAt: iso(history.answeredAt), revisedAt: history.revisedAt ? iso(history.revisedAt) : null, coinsAfter: history.coinsAfter, status: history.completed === false ? 'revision' : 'complete' };
+  });
+}
+function exportCsv(room, bank) {
+  const columns = ['班級座號', '座號', '組別', '局數', '組內回合', '題號', '題目', '學生作答', '正確答案', '正誤', '獲得遊戲幣', individualAssets(room) ? '答題後個人餘額' : '答題後組內餘額', '作答時間', '修訂作答', '修訂正誤', '修訂獎金', '修訂狀態', '修訂時間', '角色能力', '本題使用能力', '本題解鎖能力', '作答後連對'];
+  const records = room.data.players.flatMap(p => p.history.map(h => ({ p, h }))).sort((a, b) => a.h.answeredAt - b.h.answeredAt);
+  const lines = [columns.map(csvCell).join(',')];
+  for (const { p, h } of records) {
+    const a = h.answer, q = storedQuestion(room, a), group = room.data.groups.find(g => g.id === p.groupId);
+    const revisionStatus = h.completed === false ? '等待修訂' : a.revisionCancelled ? '修訂已取消（首次作答保留）' : a.revised ? '已修訂' : '未修訂';
+    lines.push([String(room.class_id) + String(p.seat).padStart(2, '0'), p.seat, group?.name || '', h.stage, h.sequence, a.questionId, a.questionText ?? q.question, a.selectedAnswer ?? q.options[a.selectedIndex], a.correctAnswer, a.correct ? '正確' : '錯誤', a.reward, h.coinsAfter, iso(h.answeredAt), a.revisionSelectedAnswer, typeof a.revisionCorrect === 'boolean' ? a.revisionCorrect ? '正確' : '錯誤' : '', a.revisionReward ?? '', revisionStatus, h.revisedAt ? iso(h.revisedAt) : '', a.abilityName || '', a.abilityId ? a.abilityUsed ? '是' : '否' : '', a.abilityTriggered === undefined ? '' : a.abilityTriggered ? '是' : '否', a.correctStreakAfter ?? ''].map(csvCell).join(','));
+  }
+  return new Response('\ufeff' + lines.join('\r\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="classroom-${room.code}.csv"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+}
+
+export async function handleApi(request, env, bank, options = {}) {
+  try {
+    const url = new URL(request.url), origin = request.headers.get('origin');
+    if (origin && origin !== url.origin) fail(403, 'origin_forbidden', '此來源不可操作課堂API。');
+    const path = url.pathname.replace(/\/+$/, ''), method = request.method.toUpperCase(), ctx = context(options);
+    if (path === '/api/me' && method === 'GET') {
+      const id = request.headers.get('oai-authenticated-user-id')?.trim();
+      return json(id ? { ok: true, authenticated: true, user: { id, displayName: '教師' },
+        ...(env?.RECESS_TEACHER_EMAIL?.trim() ? { teacher: recessTeacherAllowed(request, env) } : {})
+      } : { ok: true, authenticated: false });
+    }
+    if (/^\/api\/(?:teacher\/)?recess(?:\/|$)/.test(path)) {
+      return await handleRecess(request, env, bank, { path, url, method, now: ctx.now(), readBody, classDetails, fail, json, UUID });
+    }
+    if (!env?.DB?.prepare) fail(503, 'database_unavailable', '課堂資料服務尚未連線。');
+    if (!Array.isArray(bank) || !bank.length) fail(503, 'question_bank_unavailable', '題庫尚未可用。');
+    if (path.startsWith('/api/teacher/')) teacherId(request);
+    const body = method === 'POST' ? await readBody(request) : null;
+    if (path === '/api/teacher/rooms' && method === 'GET') { const result = await env.DB.prepare('SELECT * FROM classroom_rooms WHERE teacher_id = ? ORDER BY created_at DESC').bind(teacherId(request)).all(); return json({ ok: true, rooms: rows(result).map(row => publicRoom(unpack(row))) }); }
+    if (path === '/api/teacher/rooms' && method === 'POST') return await createRoom(request, env, body, ctx);
+    let match;
+    if ((match = path.match(/^\/api\/teacher\/rooms\/([^/]+)$/)) && method === 'GET') { const room = await byId(env.DB, match[1]); ownedRoom(room, teacherId(request)); return json(snapshot(room, ctx.now())); }
+    if ((match = path.match(/^\/api\/teacher\/rooms\/([^/]+)\/action$/)) && method === 'POST') return await roomAction(request, env, match[1], body, ctx);
+    if ((match = path.match(/^\/api\/teacher\/rooms\/([^/]+)\/players\/([^/]+)\/history$/)) && method === 'GET') { const room = await byId(env.DB, match[1]); ownedRoom(room, teacherId(request)); const player = room.data.players.find(p => p.id === match[2]); if (!player) fail(404, 'player_not_found', '找不到這位學生。'); return json({ ok: true, roomId: room.id, playerId: player.id, records: playerHistory(room, player) }); }
+    if ((match = path.match(/^\/api\/teacher\/rooms\/([^/]+)\/players\/([^/]+)\/recovery$/)) && method === 'POST') return await issueRecovery(request, env, match[1], match[2], body, ctx);
+    if ((match = path.match(/^\/api\/teacher\/rooms\/([^/]+)\/export$/)) && method === 'GET') { const room = await byId(env.DB, match[1]); ownedRoom(room, teacherId(request)); return exportCsv(room, bank); }
+    if ((match = path.match(/^\/api\/rooms\/([^/]+)\/info$/)) && method === 'GET') { const room = await byCode(env.DB, match[1]); return json({ ok: true, room: publicRoom(room), joined: room.data.players.length }); }
+    if ((match = path.match(/^\/api\/rooms\/([^/]+)\/join$/)) && method === 'POST') return await joinRoom(request, env, match[1], body, ctx, bank);
+    if ((match = path.match(/^\/api\/student\/(state|roll|destination|ability|answer|vehicle|property)$/)) && ((match[1] === 'state' && method === 'GET') || (match[1] !== 'state' && method === 'POST'))) return await studentRequest(request, env, match[1], body, ctx, bank);
+    fail(404, 'not_found', '找不到這個API。');
+  } catch (error) {
+    if (error instanceof ApiError) return json({ ok: false, error: { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) } }, error.status);
+    if (typeof options.onError === 'function') options.onError(error);
+    return json({ ok: false, error: { code: 'internal_error', message: '課堂服務暫時無法完成操作，請保留頁面並重試。' } }, 500);
+  }
+}

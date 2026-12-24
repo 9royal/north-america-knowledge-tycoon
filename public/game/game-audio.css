@@ -1,0 +1,38 @@
+.na-sound-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 124px;
+  min-height: 46px;
+  padding: 10px 15px;
+  border: 2px solid #d7b56b;
+  border-radius: 14px;
+  background: #fff4d9;
+  color: #173f51;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 3px 0 #0a2638;
+  transition: background-color .15s, box-shadow .15s;
+}
+.na-sound-toggle:hover { background: #ffe6a3; }
+.na-sound-toggle:active { box-shadow: 0 1px 0 #0a2638; }
+.na-sound-toggle:focus-visible { outline: 3px solid #f5c762; outline-offset: 4px; }
+.na-sound-toggle.is-muted { background: #e6eceb; border-color: #a8bdbf; color: #3a555d; }
+.na-sound-toggle:disabled { cursor: default; opacity: .65; }
+.na-sound-icon { display: inline-flex; flex: 0 0 22px; }
+.na-sound-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.na-sound-off-mark { display: none; }
+.na-sound-toggle.is-muted .na-sound-waves { display: none; }
+.na-sound-toggle.is-muted .na-sound-off-mark { display: initial; }
+@media (max-width: 600px) {
+  .na-sound-toggle { min-width: 116px; padding: 9px 11px; font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .na-sound-toggle { transition: none; }
+}

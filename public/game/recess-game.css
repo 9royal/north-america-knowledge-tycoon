@@ -1,0 +1,24 @@
+#levels .recessSync {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 8px;
+  max-width: 20rem;
+  padding: 7px 13px;
+  color: #e4faf4;
+  background: #175852;
+  border: 1px solid #93cabb;
+  border-radius: 12px;
+}
+#levels .recessSync[hidden], body.classroom #levels .recessSync, #levels .recessSync button[hidden] { display: none; }
+#recessCloudPoints { font-size: 19px; line-height: 1.25; }
+#recessSyncNote { grid-row: 2; font-size: 13px; line-height: 1.45; }
+#levels .recessSync button { grid-column: 2; grid-row: 1 / 3; min-height: 44px; padding: 6px 10px; font-size: 15px; background: #ffdc91; }
+#levels .recessSyncWarning { border-color: #ffdc91; background: #62432d; color: #fff4de; }
+.photoControl a#localRecord { display: inline-block; margin-inline-start: 5px; border-radius: 9px; font-weight: 750; text-decoration: none; line-height: 1.6; }
+.photoControl a#localRecord:hover { background: #ffdc91; }
+.photoControl a#localRecord:focus-visible, #levels .recessSync button:focus-visible { outline: 3px solid #ffd573; outline-offset: 3px; }
+@media (max-width: 720px) {
+  #levels .recessSync { width: 100%; max-width: none; padding: 8px 11px; }
+  .photoControl { flex-wrap: wrap; }
+}

@@ -1,0 +1,80 @@
+/* v0.9: existing 2.5D artwork, classroom vehicle controls. */
+[hidden]{display:none!important}
+button:focus-visible,input:focus-visible{outline:3px solid #f5c762;outline-offset:4px}
+.modePicker{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 16px}
+.modePicker button{min-height:68px;text-align:left;padding:10px 15px;background:#1a5068;color:#e8f1ec;border:2px solid #537d88;border-radius:12px;box-shadow:0 4px 0 #0d293b}
+.modePicker button strong{display:block;font-size:19px;margin-bottom:3px}
+.modePicker button small{font-weight:500;font-size:12px;letter-spacing:.03em;color:inherit}
+.modePicker button[aria-pressed=true]{background:#f4d28c;color:#193f53;border-color:#ffedbc;box-shadow:0 4px 0 #a87836}
+#regHero .heroTag{max-width:100%;line-height:1.5}
+#regCard .regAvatar img{object-fit:contain}
+#registration.classroomEntry .regAvatar img{height:clamp(65px,14vh,120px)}
+#regResume{font-size:13px;color:#f7dca3;min-height:18px;margin:6px 0 0}
+.teacherEntry{border:0;background:none;color:#c1dae2;padding:10px;text-decoration:underline;text-underline-offset:4px;font-size:13px}
+#regTeacher{display:block;margin:5px 0 0 auto}
+#vehicleBar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;background:#12394b;border:1px solid #4b7885;border-radius:13px;padding:10px 14px;margin:10px auto 0;box-shadow:0 4px 0 #0c2b3c}
+.wallet{display:flex;align-items:center;gap:9px;min-width:110px}
+.coinToken{width:30px;height:30px;display:grid;place-items:center;background:#f1bf5f;border:3px solid #ffde92;border-radius:50%;color:#805323;font-weight:900;box-shadow:0 3px 0 #a56a29;transform:rotate(-8deg)}
+#coinBalance{font-size:23px;line-height:1;font-weight:900;color:#ffe2a6}
+.wallet small{display:block;font-size:11px;margin-top:3px}
+.vehicleName{font-weight:800;color:#f9e2b3;min-width:95px}
+.diceSelection{display:flex;align-items:center;gap:7px;flex:1;flex-wrap:wrap}
+.diceSelection>span{font-size:13px;color:#c2d9df;margin-right:3px}
+#diceOptions{display:flex;gap:6px}
+#diceOptions button{width:48px;min-height:46px;background:#d5e5e3;color:#1c4a5a;border:2px solid transparent;font-size:18px;box-shadow:0 3px 0 #7398a0}
+#diceOptions button[aria-pressed=true]{background:#f2ce86;border-color:#fff0c9;box-shadow:0 3px 0 #ac783a}
+#garageButton{background:#edac5c;color:#173d51;padding:12px 18px;min-height:48px;box-shadow:0 3px 0 #a3652b}
+#saveStatus{font-size:12px;color:#c6dedc;min-height:18px;margin:6px 0;text-align:right}
+#saveStatus[data-failed=true]{color:#ffe0ab;font-weight:800}
+#classDice{position:absolute;right:7%;top:12%;display:flex;gap:29px;pointer-events:none}
+.miniDie{height:66px;width:66px;perspective:450px}
+.diceMover,.diceCube{width:66px;height:66px}
+.diceCube{position:relative;transform-style:preserve-3d;transform:rotateX(-24deg) rotateY(32deg)}
+body.classroom #result{top:28%;right:6%;font-size:17px}
+body.classroom #hud{font-size:clamp(11px,1.3vw,17px);max-width:80%}
+body.classroom .controls .chars{flex:1}
+body.classroom .char img{height:52px}
+body.classroom .char{opacity:1;background:#1c4d60;color:#c4d8db;border-color:transparent;box-shadow:none}
+body.classroom .char.active{border-color:#e5af58;background:#345e65;color:#ffe5b3}
+body.classroom #reset{background:#d9e8e3;min-height:58px}
+#finishClass{background:#d9e8e3;color:#244b5a;padding:13px;min-height:58px}
+.auxModal{position:fixed;inset:0;background:#0b273be8;z-index:60;display:grid;place-items:center;padding:20px}
+.auxCard{width:min(1000px,100%);max-height:94dvh;overflow:auto;border:2px solid #caa668;border-radius:20px;background:#f5efdF;color:#173e50;padding:24px;box-shadow:0 18px 60px #041a2b9c}
+.auxHeading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.auxHeading h2{font-size:30px;line-height:1.2;margin:0 0 5px}
+.auxHeading p{margin:6px 0 18px;color:#506b74;line-height:1.6}
+.closeModal{min-width:52px;min-height:45px;background:#e0e7df;color:#315765;padding:8px 12px}
+.garageCards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.garageCard{background:#fffdf5;border:2px solid #d8d1bc;border-radius:16px;padding:14px;display:flex;flex-direction:column;min-width:0;position:relative;box-shadow:0 5px 0 #c0baa3}
+.garageCard.equipped{border-color:#c99236;background:#fff4ce}
+.garageCard img{width:100%;height:220px;object-fit:contain;filter:drop-shadow(0 5px 4px #48655322)}
+.garageCard h3{font-size:23px;margin:8px 0 4px}
+.garageCard p{font-size:14px;line-height:1.5;color:#526e78;margin:4px 0 8px;min-height:42px}
+.garageCard .statusTag{font-size:11px;letter-spacing:.08em;color:#527174;display:block;min-height:16px}
+.garageCard .price{font-size:20px;font-weight:900;margin:8px 0;color:#8b591e}
+.garageCard button{padding:12px 8px;min-height:48px;background:#205870;color:#fff8e8;margin-top:auto}
+.garageCard button:disabled{background:#dfe5df;color:#62766f;opacity:1}
+.garageCard.equipped button{background:#d5e6cd;color:#3c6348}
+#garageNotice{min-height:24px;font-size:15px;font-weight:700;margin-top:16px;color:#8b561c}
+.ruleFields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:16px 0}
+.ruleFields label{display:block;font-size:16px;font-weight:800}
+.ruleFields input{display:block;width:100%;margin-top:8px;background:white;color:#1e4b5e;border:2px solid #a9bfc0;border-radius:8px;padding:12px;font:inherit;font-size:22px}
+.teacherConsole{display:inline-flex;align-items:center;min-height:44px;color:#125f68;font-weight:800;font-size:1rem;text-underline-offset:4px;gap:.35em}
+.teacherNote{background:#e3ebe4;border-left:4px solid #779b91;padding:12px 14px;color:#3d606a;font-size:14px;line-height:1.7;margin:14px 0}
+.teacherActions{display:flex;gap:10px;flex-wrap:wrap}
+.teacherActions button{background:#245b71;color:#fff4dc;padding:12px 16px;min-height:46px}
+.teacherActions .secondary{background:#d9e4df;color:#315561}
+#teacherStatus{min-height:22px;color:#905224;font-weight:800}
+#teacherTools{border-top:1px solid #d1d1bb;margin-top:20px;padding-top:12px}
+#teacherTools .photoControl{display:block;color:#345966;margin:10px 0;font-size:13px}
+#teacherTools .photoControl>div{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#teacherTools .photoControl button{min-height:44px;padding:10px;background:#dbe6e0;color:#244d60}
+#teacherTools details{font-size:13px;line-height:1.65;color:#4f6973;margin-top:15px}
+#teacherTools summary{cursor:pointer;font-weight:800;padding:6px 0}
+footer{display:flex;gap:12px;align-items:center;justify-content:space-between;line-height:1.5}
+footer .teacherEntry{white-space:nowrap}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:min(90vw,600px);background:#fff1c9;color:#244c5c;box-shadow:0 5px 20px #05263f80;border:2px solid #e8bf6c;border-radius:12px;padding:12px 20px;font-weight:800;z-index:80;text-align:center}
+@media(min-width:1000px) and (min-height:650px){body.classroom #stage{width:min(100%,calc((100dvh - 350px) * 16 / 9))}}
+@media(max-width:760px){#registration{align-items:start}.modePicker{gap:6px;margin-bottom:10px}.modePicker button{padding:9px;min-height:64px}.modePicker button strong{font-size:16px}.modePicker button small{font-size:11px}#registration.classroomEntry .regAvatar img{height:68px}#classDice{scale:.65;transform-origin:top right;gap:20px;right:5%;top:19%}.garageCard img{height:170px}.garageCard h3{font-size:19px}.garageCard p{font-size:12px}.garageCard{padding:9px}.garageCards{gap:8px}.auxCard{padding:16px}.auxHeading h2{font-size:25px}#vehicleBar{gap:10px}.diceSelection{order:3;width:100%}#garageButton{margin-left:auto}.wallet{min-width:85px}body.classroom #result{font-size:13px;top:45%}.ruleFields{grid-template-columns:1fr}.ruleFields label{display:flex;justify-content:space-between;align-items:center;gap:12px}.ruleFields input{width:120px;margin:0}footer{font-size:11px}.auxModal{padding:10px}}
+@media(max-width:480px){.garageCards{grid-template-columns:1fr}.garageCard{display:grid;grid-template-columns:110px 1fr;gap:4px 12px;align-items:center}.garageCard img{grid-row:1/7;height:155px}.garageCard h3,.garageCard p,.garageCard .price{margin:0;min-height:0}.garageCard button{min-height:43px}.garageCard .statusTag{font-size:10px}.auxHeading p{font-size:13px}.vehicleName{font-size:14px;min-width:75px}.modePicker button strong{font-size:15px}#classDice{scale:.45;top:24%}body.classroom #hud{max-width:95%;padding:5px;font-size:10px}.diceSelection>span{font-size:12px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important}}

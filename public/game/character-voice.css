@@ -1,0 +1,13 @@
+.characterVoicePanel{margin-top:12px;padding:12px 14px;border:1px solid #d2c29c;border-radius:12px;background:#f4ead3;box-shadow:0 3px 0 #d2c29c;color:#193e52}
+.characterVoicePanel>strong{display:block;font-size:1rem}
+#regCard .characterVoicePanel p{margin:6px 0;color:#193e52;font-size:1rem;line-height:1.55}
+.characterVoicePanel>small{display:block;font-size:.875rem;line-height:1.45;color:#4d6269}
+.characterVoiceActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.characterVoiceActions button,#gameCharacterVoiceReplay{min-height:44px;padding:9px 14px;border:1px solid #b8cacc;border-radius:9px;background:#e4edeb;color:#193e52;font:700 .9rem system-ui,sans-serif;cursor:pointer}
+#characterVoiceReplay{background:#214e61;color:white;border-color:#173c4d}
+#characterVoiceReplay:disabled{opacity:.55;cursor:default}
+.characterVoicePanel>[role=status]{display:block;font-size:.875rem;min-height:1.3em;margin-top:7px;color:#536b73}
+.characterVoicePanel[data-state=error]>[role=status],.characterVoicePanel[data-state=blocked]>[role=status]{color:#97411e}
+.characterVoicePanel[data-state=playing]{border-color:#2c806d}
+.characterVoiceActions button:focus-visible,#gameCharacterVoiceReplay:focus-visible{outline:3px solid #cf8b1b;outline-offset:3px}
+@media(max-height:800px) and (min-width:900px){.characterVoicePanel{padding:8px 11px;margin-top:8px}.characterVoiceActions{margin-top:7px}.characterVoicePanel>small{font-size:.875rem}}

@@ -1,0 +1,89 @@
+{
+  "version": "0.13.5",
+  "language": "en",
+  "subtitle_language": "zh-Hant",
+  "normalization": {
+    "integrated_loudness_lufs": -18,
+    "true_peak_db": -1.5
+  },
+  "assets": [
+    {
+      "id": "tom",
+      "name": "湯姆",
+      "file": "tom.mp3",
+      "text": "哈克，給你看個東西！",
+      "spoken": "Now I'll show you something, Huck.",
+      "original": "Now I’ll show you something, Huck.",
+      "book": "湯姆歷險記",
+      "chapter": "33",
+      "source": "https://www.gutenberg.org/files/74/74-h/74-h.htm",
+      "quotationType": "full",
+      "duration_secs": 2.64
+    },
+    {
+      "id": "huck",
+      "name": "哈克",
+      "file": "huck.mp3",
+      "text": "湯姆，現在就出發吧！",
+      "spoken": "Let's start right off, Tom!",
+      "original": "Less start right off, Tom.",
+      "book": "湯姆歷險記",
+      "chapter": "33",
+      "source": "https://www.gutenberg.org/files/74/74-h/74-h.htm",
+      "quotationType": "dialect-modernized",
+      "duration_secs": 2
+    },
+    {
+      "id": "zorro",
+      "name": "蘇洛",
+      "file": "zorro.mp3",
+      "text": "蘇洛，為您效勞！",
+      "spoken": "Señor Zorro, at your service!",
+      "original": "Señor Zorro, at your service!",
+      "book": "The Mark of Zorro",
+      "chapter": "3",
+      "source": "https://www.gutenberg.org/files/61620/61620-h/61620-h.htm",
+      "quotationType": "full",
+      "duration_secs": 2.64
+    },
+    {
+      "id": "dorothy",
+      "name": "桃樂絲",
+      "file": "dorothy.mp3",
+      "text": "沒有地方比得上家。",
+      "spoken": "There is no place like home.",
+      "original": "There is no place like home.",
+      "book": "綠野仙蹤",
+      "chapter": "4",
+      "source": "https://www.gutenberg.org/files/55/55-h/55-h.htm",
+      "quotationType": "full",
+      "duration_secs": 2.56
+    },
+    {
+      "id": "anne",
+      "name": "安妮",
+      "file": "anne.mp3",
+      "text": "這個世界真有趣！",
+      "spoken": "It's such an interesting world!",
+      "original": "It just makes me feel glad to be alive—it’s such an interesting world.",
+      "book": "清秀佳人",
+      "chapter": "2",
+      "source": "https://www.gutenberg.org/files/45/45-h/45-h.htm",
+      "quotationType": "excerpt",
+      "duration_secs": 2.64
+    },
+    {
+      "id": "jo",
+      "name": "喬",
+      "file": "jo.mp3",
+      "text": "我喜歡有力的字句！",
+      "spoken": "I like good strong words!",
+      "original": "I like good strong words that mean something,",
+      "book": "小婦人",
+      "chapter": "4",
+      "source": "https://www.gutenberg.org/files/514/514-h/514-h.htm",
+      "quotationType": "excerpt",
+      "duration_secs": 2.32
+    }
+  ]
+}

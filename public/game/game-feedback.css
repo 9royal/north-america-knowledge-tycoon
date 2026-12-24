@@ -1,0 +1,11 @@
+.gameHeaderTools { display:flex; align-items:center; justify-content:flex-end; gap:12px; flex-wrap:wrap; }
+#gameFeedbackActions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#viewResults, #summaryResults { min-height:46px; padding:10px 17px; border:1px solid #a27836; border-radius:12px; background:#ffe6a4; color:#253a35; font:800 16px/1.25 system-ui,sans-serif; cursor:pointer; }
+#viewResults:hover, #summaryResults:hover { background:#ffdc80; }
+#viewResults:focus-visible, #summaryResults:focus-visible { outline:3px solid #fff1bf; outline-offset:3px; }
+#summaryResults[hidden], #viewResults[hidden] { display:none; }
+@media (max-width:700px) {
+  .gameHeaderTools { gap:7px; }
+  .gameHeaderTools>small { display:none; }
+  #viewResults, #summaryResults { font-size:15px; padding:9px 12px; }
+}
