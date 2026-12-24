@@ -155,3 +155,26 @@ test('historical hashed allowlist is authoritative and authenticates original se
   for(const opts of [{cookie:await old(sharedEmail)},{cookie:await old(validEmail,TIME-1)},{cookie,host:'https://other.example'},{cookie,method:'POST',origin:'https://other.example'},{cookie:cookie+'x'}])
     assert.equal((await f.verify('/api/me',opts)).headers.get('oai-authenticated-user-id'),null);
 });
+
+test('Workers native fetch uses global receiver, and service failure stays distinct from invalid credentials',async()=>{
+  const original=globalThis.fetch;
+  const f=fixture();
+  try{
+    const login=async()=>{
+      const c=await f.challenge();
+      return handleGoogleAuth(request('/api/auth/google',{method:'POST',cookie:c.cookie,body:{credential:await signed(c.nonce)}}),f.env,{now:f.options.now});
+    };
+    globalThis.fetch=async function(){throw Error('offline');};
+    const down=await login();
+    assert.equal(down.status,503);
+    assert.equal((await down.json()).error.code,'google_keys_unavailable');
+    globalThis.fetch=async function(){return new Response(null,{status:302,headers:{location:'https://other.example'}});};
+    assert.equal((await login()).status,503);
+    globalThis.fetch=async function(url,options){
+      assert.equal(this,globalThis);assert.equal(options.redirect,'manual');
+      assert.ok(options.signal instanceof AbortSignal);
+      return fetcher(url);
+    };
+    assert.equal((await login()).status,200);
+  }finally{globalThis.fetch=original;}
+});

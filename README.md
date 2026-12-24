@@ -7,15 +7,16 @@
 
 # 北美知識大亨 | North America Knowledge Tycoon
 
-以美國、加拿大、格陵蘭為主題的閱讀問答遊戲原始碼。包含下課快閃、分組課堂、學生介面、教師後台、分級題庫，以及 D1 資料表遷移。版本：`0.15.5`（上課版畫面與榮譽榜修訂，Google 教師登入復原稿）。
+以美國、加拿大、格陵蘭為主題的閱讀問答遊戲原始碼。包含下課快閃、分組課堂、學生介面、教師後台、分級題庫，以及 D1 資料表遷移。版本：`0.15.6`（上課版畫面與榮譽榜修訂，Google 教師登入相容性修正）。
 
 > **這是公開的程式碼發布版，並非完整媒體與可直接部署的正式站複本。** 角色圖、載具、地景、配音與音效依專案擁有者確認納入；題圖照片及電影畫面因來源標記與確認內容不一致，暫不附上。缺少的題圖請自行替換為有再散布權利的檔案。Pages 已提供後端 Google Identity Services 教師認證；不可讓瀏覽器自行宣告教師身分。
 
 
-> **正式站同步尚未完成（2026-12-24）。** 此來源合併上課版修正及 v0.15.2 教師登入重建備份中的原 D1 設定機制。發行前必須完成隔離預覽、實際 Google 帳號驗證、原 D1 綁定與金鑰相容確認；勿直接覆蓋正式站或重建 D1。詳見 [PAGES_DEPLOY.md](PAGES_DEPLOY.md)。
+> **2026-12-25 已部署 v0.15.6**　[學生遊戲](https://north-america-knowledge-tycoon.pages.dev/game/) · [教師控制室](https://north-america-knowledge-tycoon.pages.dev/teacher/)。已完成 Google 教師登入、舊場次與下課紀錄讀取驗證。兩組報到、擲骰、作答、結算及頒獎輪播在獨立預覽環境驗證。詳見 [PAGES_DEPLOY.md](PAGES_DEPLOY.md)。
 
-## v0.15.5 修正
+## v0.15.6 修正
 
+- 改善 Cloudflare Workers 讀取 Google 驗證公鑰的相容性，並分別提示登入逾時與 Google 公鑰服務錯誤。
 - 上課版 16:9 橫式畫面與棋盤內直接點擊擲骰。
 - 學生結束時顯示小組個人財產排行。
 - 教師端依序播送各組冠軍，最後顯示全班財產冠、亞軍，支援暫停、前後切換與重播。
@@ -38,13 +39,13 @@
 
 1. 使用 Node.js 22.13 或更新版本；執行 `npm ci`。
 2. 本機測試依 `scripts/` 和 `vite.config.ts` 的 Cloudflare/Vinext 設定。執行 `node --test tests/*.test.cjs tests/*.test.mjs` 檢查程式邏輯；媒體測試須另備素材。
-3. 建立**未追蹤**的 `.dev.vars` 或 `.env`，依 `PAGES_DEPLOY.md` 填入自己產生的不同 `CLASSROOM_SECRET` 與 `TEACHER_SESSION_SECRET`、Google Client ID、教師白名單。勿使用別人的正式秘密或教師帳號。
-4. 自行建立 D1，將設定中的測試資料庫 ID 換成自己的資料庫 ID，依序套用 `drizzle/` 的四份遷移。以 `npm run dev` 啟動本機預覽；資料庫與認證需要符合你的環境。
+3. Pages 版在未追蹤的 .dev.vars 設定 Google Client ID 與教師白名單。詳細設定請見 [PAGES_DEPLOY.md](PAGES_DEPLOY.md)。
+4. Pages 版請綁定獨立測試 D1。全新空庫可暫時設定 `ALLOW_EMPTY_DB_INIT=true`，首次 API 請求會依 `server/schema.json` 建表及產生測試金鑰。初始化後請關閉此設定。勿在既有資料庫執行。
 5. 補齊有再散布權利的題圖後再檢查 `/game/` 與 `/teacher/`。原始碼中的素材路徑是參考位置，不表示這份倉庫已提供素材。
 
 ## 部署到外部網站
 
-本專案的 API 使用 Cloudflare Worker 與 D1。建議先於**獨立測試帳戶**建立 D1、設定 `DB` 綁定、伺服器秘密與教師登入，再部署 Worker。`vite.config.ts` 的資料庫 ID 是本機佔位值；本倉庫未附原 ChatGPT Sites 的專案識別檔。Pages 使用本倉庫 Google 認證程式，須依部署文件設定 OAuth 來源、白名單與個別金鑰。完成隔離測試前勿啟用正式教師管理或學生紀錄。若僅想展示靜態畫面，GitHub Pages 不提供所需 API 與 D1。
+本專案的 API 使用 Cloudflare Pages Worker 與 D1。請設定 OAuth 來源、教師白名單和 DB 綁定。執行 `npm run pages:build` 後，將 `dist-pages/` 內容部署到獨立預覽環境測試。正式站沿用原 D1 設定。GitHub Pages 靜態網站無法提供此 API。
 
 ## 【布建時看這裡】單位設定
 

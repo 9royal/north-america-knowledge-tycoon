@@ -90,7 +90,13 @@ async function googleKeys(kid,fetcher,now) {
   if(fetcher!==globalThis.fetch){const r=await fetcher(GOOGLE_JWKS);if(!r.ok)throw Error('keys');return (await r.json()).keys;}
   if(cache.expires>now && (cache.keys.some(k=>k.kid===kid)||now-cache.fetched<30))return cache.keys;
   if(!cacheFlight)cacheFlight=(async()=>{
-    const r=await fetcher(GOOGLE_JWKS,{redirect:'error',signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error('keys');
+    // Manual mode also works on older Workers compatibility dates. Reject 3xx below.
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),8000);
+    let r;
+    try{r=await globalThis.fetch(GOOGLE_JWKS,{redirect:'manual',signal:controller.signal});}
+    finally{clearTimeout(timer);}
+    if(!r.ok)throw Error('keys');
     const j=await r.json();if(!Array.isArray(j.keys)||j.keys.length>32)throw Error('keys');
     const maxAge=Number((r.headers.get('cache-control')||'').match(/max-age=(\d+)/i)?.[1]||300);
     cache={keys:j.keys,expires:now+Math.max(30,Math.min(21600,maxAge)),fetched:now};
@@ -102,14 +108,15 @@ export async function verifyGoogleIdToken(token,cfg,nonce,now,fetcher=globalThis
   if(typeof token!=='string'||token.length>MAX_BODY||!nonce)throw Error('token');
   const parts=token.split('.');if(parts.length!==3)throw Error('token');
   const head=payload(parts[0]),claim=payload(parts[1]);
+  if(claim.nonce!==nonce)throw Error('challenge');
   if(head.alg!=='RS256'||typeof head.kid!=='string'||! /^[A-Za-z0-9._-]{1,128}$/.test(head.kid)||
     !['accounts.google.com','https://accounts.google.com'].includes(claim.iss)||claim.aud!==cfg.clientId||
     (claim.azp!=null&&claim.azp!==cfg.clientId)||!Number.isSafeInteger(claim.exp)||claim.exp<=now||
     !Number.isSafeInteger(claim.iat)||claim.iat>now+60||claim.iat<now-3600||
     (claim.nbf!=null&&(!Number.isSafeInteger(claim.nbf)||claim.nbf>now+60))||
-    typeof claim.sub!=='string'||! /^[A-Za-z0-9._-]{1,128}$/.test(claim.sub)||claim.nonce!==nonce||
+    typeof claim.sub!=='string'||! /^[A-Za-z0-9._-]{1,128}$/.test(claim.sub)||
     !await validEmail(claim,cfg))throw Error('claims');
-  const keys=await googleKeys(head.kid,fetcher,now);
+  const keys=await googleKeys(head.kid,fetcher,now).catch(()=>{throw Error('keys');});
   const jwk=keys?.find(k=>k.kid===head.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'));
   if(!jwk)throw Error('key');
   const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
@@ -145,7 +152,10 @@ export async function handleGoogleAuth(request,env,options={}){
     const id=await verifyGoogleIdToken(body?.credential,cfg,challenge.nonce,now,options.fetcher);
     const session=await seal({purpose:'session',origin:url.origin,sub:id.sub,email:id.email,style:cfg.style,sharedId:cfg.sharedId,exp:now+SESSION_SECONDS},cfg);
     return json({ok:true},200,[cookieLine(SESSION,session,SESSION_SECONDS),clean(CHALLENGE)]);
-  }catch{return err(401,'google_login_failed','Google 身分驗證失敗，或此帳號沒有教師權限。請重新登入。',[clean(CHALLENGE)]);}
+  }catch(error){
+    if(error.message==='challenge')return err(401,'login_expired','此頁的登入驗證已過期或已在其他分頁更新，請點選「重新載入登入」。',[clean(CHALLENGE)]);
+    if(error.message==='keys')return err(503,'google_keys_unavailable','暫時無法取得 Google 驗證公鑰，請稍後重新登入。',[clean(CHALLENGE)]);
+    return err(401,'google_login_failed','Google 身分驗證失敗，或此帳號沒有教師權限。請重新登入。',[clean(CHALLENGE)]);}
 }
 // Accept a still-valid v0.15.2 cookie signed by the original D1 key, on its
 // original host, for a currently authorized teacher. No token exchange needed.
