@@ -4,3 +4,5 @@
 
 - 完成掌聲原始來源：Wikimedia Commons，`Sound Effects - Applause after a concert.ogg`，標記 CC0 1.0。來源與授權請核對：https://commons.wikimedia.org/wiki/File:Sound_Effects_-_Applause_after_a_concert.ogg 與 https://creativecommons.org/publicdomain/zero/1.0/ 。
 - 英文角色短句改寫自公版文學作品，實際配音由專案製作。
+
+- v0.15.7 教師頒獎配樂由 Sound 生成。組別輪播使用 parade.mp3，班級揭曉使用 finale.mp3，混入上述既有完成掌聲。

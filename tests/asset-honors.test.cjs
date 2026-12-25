@@ -80,3 +80,40 @@ test('teacher shows each group sequentially, then a stable class podium; manual 
   assert.equal(timers.size,0);
   ctx.NAHonorShow.close(); assert.equal(doc.getElementById('assetAwardsDialog').open,false);assert.equal(timers.size,0);
 });
+
+test('teacher award tracks switch once at the podium, retry autoplay, respect manual pause and release audio', async () => {
+  const elements = new Map(), transitions = [], starts = [];
+  const doc = new El();
+  doc.getElementById = id => {
+    if (!elements.has(id)) elements.set(id, Object.assign(new El(),{ setAttribute(k,v){this[k]=v;} }));
+    return elements.get(id);
+  };
+  let media;
+  class Audio extends El {
+    constructor(){super();media=this;this.paused=true;}
+    pause(){ this.paused=true; }
+    async play(){
+      starts.push(this.src);
+      if(starts.length===1) throw Error('user gesture required');
+      this.paused=false;
+    }
+  }
+  const window = new El();
+  window.NABackgroundMusic = { state:()=>({volume:31}), awards:v=>transitions.push(v) };
+  const ctx=vm.createContext({window,document:doc,Audio});
+  vm.runInContext(source('public/teacher/award-audio.js'),ctx);
+  const controls=window.NAAwardAudio, btn=doc.getElementById('awardsMusic');
+  const flush = () => new Promise(resolve=>setImmediate(resolve));
+  controls.begin();controls.slide(false);await flush();
+  assert.match(btn.textContent,/點按播放/);
+  btn.click();await flush();
+  assert.equal(media.volume,.31); assert.equal(media.loop,true);
+  assert.equal(btn.textContent,'暫停頒獎樂');
+  controls.slide(false);assert.equal(starts.length,2);
+  controls.slide(true);await flush();
+  assert.equal(media.loop,false);assert.match(starts[2],/finale\.mp3/);
+  btn.click();controls.slide(false);assert.equal(media.paused,true);
+  btn.click();await flush();assert.match(starts[3],/parade\.mp3/);
+  controls.end();assert.equal(media.paused,true);
+  assert.deepEqual(transitions,[true,false]);
+});

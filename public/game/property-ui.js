@@ -1,4 +1,4 @@
-/* Classroom property decisions and read-only personal asset details.
+/* Classroom property decisions and personal asset details.
  * Owns presentation only: every online transaction is confirmed by the server. */
 (function (root) {
   'use strict';
@@ -51,6 +51,7 @@
       : level === 0 ? '你的土地可以蓋一棟彩色小屋。'
       : level === 1 ? '你的小屋可以再加蓋一次。' : '你已完成這塊土地的建設。';
     dialog.append(text('p', description));
+    if (offer.base) dialog.append(text('p', '建築補助券已折抵 ' + (offer.base - offer.cost) + ' 幣，成交才使用。', 'propertyNotice'));
     const visual = text('div', undefined, 'propertyModel' + (level >= 1 ? ' hasHouse' : '') + (level >= 2 ? ' hasExtension' : ''));
     visual.setAttribute('aria-hidden', 'true');
     visual.append(text('i', undefined, 'propertyModelHouse'), text('i', undefined, 'propertyModelExtension'));
@@ -116,6 +117,30 @@
       list.append(text('li',`${name} · ${stage} · ${money(item.invested)}`));
     }
     dialog.append(list);
+    if (Array.isArray(player.saleItems)) {
+      const { vehicle, build, pass } = player.perks || {};
+      const vouchers = [vehicle && ('購車' + (vehicle === 50 ? '半價' : '八折')), build && '建築半價', pass && ('免過路費 × ' + pass)].filter(Boolean);
+      if (vouchers.length) dialog.append(text('p','自動使用優惠｜' + vouchers.join('、'), 'propertyBalance'));
+      dialog.append(text('h3','銀行變現'));
+      dialog.append(text('p','土地與載具按實付金額七折回收，房屋五折，無條件捨去。過路費不足時銀行自動回收。'));
+      if (!player.saleItems.length) dialog.append(text('p','目前沒有可變現的資產。滑板車會一直保留。'));
+      else if (!config.canSell) dialog.append(text('p','輪到你時，可在擲骰前變現。'));
+      const sales = text('div', undefined, 'propertyActions');
+      for (const item of player.saleItems) {
+        const name = (config.names?.[item.tileIndex] || '') + item.label;
+        const btn = text('button', name + ' · 變現 ' + money(item.amount));
+        btn.type = 'button'; btn.disabled = !config.canSell || !item.amount;
+        btn.onclick = () => {
+          if (!assetConfig?.canSell || btn.disabled) return;
+          if (!root.confirm('確定將' + name + '賣給銀行？現金增加 ' + item.amount + ' 幣，總資產減少 ' + (item.paid - item.amount) + ' 幣。')) return;
+          btn.disabled = true;
+          close(dialog);
+          config.onSell(item, config.revision);
+        };
+        sales.append(btn);
+      }
+      dialog.append(sales);
+    }
     open(dialog);
     if (hadFocus) back.focus();
   }
@@ -160,5 +185,5 @@
       ctx.restore();
     }
   }
-  root.NAPropertyUI = Object.freeze({ showDecision, hideDecision, setDecisionEnabled, updateAssets, drawProperties, showAssets });
+  root.NAPropertyUI = Object.freeze({ closeAssets: () => close(assets), showDecision, hideDecision, setDecisionEnabled, updateAssets, drawProperties, showAssets });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

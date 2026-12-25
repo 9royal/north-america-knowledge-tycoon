@@ -5,17 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>教師控制室｜北美知識大亨</title>
-  <link rel="stylesheet" href="./teacher.css?v=0.15.6">
-  <link rel="stylesheet" href="./honors.css?v=0.15.3">
+  <link rel="stylesheet" href="./teacher.css?v=0.15.7">
+  <link rel="stylesheet" href="./honors.css?v=0.15.7">
   <link rel="stylesheet" href="./recess.css?v=0.15.1">
-  <link rel="stylesheet" href="/game/background-music.css?v=0.13.5">
+  <link rel="stylesheet" href="/game/background-music.css?v=0.15.7">
   <script src="/game/flash-points.js" defer></script>
   <script src="/game/recess-sync.js?v=0.15.1" defer></script>
   <script src="./recess.js?v=0.15.1" defer></script>
-  <script src="/game/asset-honors.js?v=0.15.3" defer></script>
-  <script src="./honors.js?v=0.15.3" defer></script>
-  <script src="./login.js?v=0.15.6" defer></script>
-  <script src="./teacher.js?v=0.15.6" defer></script>
+  <script src="/game/asset-honors.js?v=0.15.7" defer></script>
+  <script src="./award-audio.js?v=0.15.7" defer></script>
+  <script src="./honors.js?v=0.15.7" defer></script>
+  <script src="./login.js?v=0.15.7" defer></script>
+  <script src="./teacher.js?v=0.15.7" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -99,7 +100,7 @@
   <dialog id="assetAwardsDialog" aria-labelledby="awardsTitle">
     <div class="awards-heading"><div><p id="awardsContext"></p><h2 id="awardsTitle"></h2></div><button id="awardsClose" type="button" class="button button-light">關閉</button></div>
     <div id="awardCards" aria-live="polite"></div>
-    <div><p class="awards-rule">總資產＝現金＋房地投入＋已購載具價值｜同額並列</p><div class="awards-controls"><button id="awardsPrev" class="button button-light" type="button">上一張</button><button id="awardsPlay" class="button button-gold" type="button">暫停輪播</button><button id="awardsNext" class="button button-light" type="button">下一張</button><span id="awardsStep"></span></div></div>
+    <div><p class="awards-rule">總資產＝現金＋房地投入＋已購載具價值｜同額並列</p><div class="awards-controls"><button id="awardsPrev" class="button button-light" type="button">上一張</button><button id="awardsPlay" class="button button-gold" type="button">暫停輪播</button><button id="awardsNext" class="button button-light" type="button">下一張</button><button id="awardsMusic" type="button" class="button button-light">播放頒獎樂</button><input id="awardsVolume" aria-label="頒獎音量" type="range" min="0" max="100" value="25"><span id="awardsStep"></span></div></div>
   </dialog>
   <dialog id="studentDialog" class="student-dialog" aria-labelledby="studentHeading"><form method="dialog" class="dialog-close"><button class="plain-button" aria-label="關閉學生紀錄">×</button></form><div class="student-heading"><img id="studentArt" alt=""><div><p id="studentClass" class="eyebrow"></p><h2 id="studentHeading"></h2><p id="studentStatus"></p></div></div><dl id="studentStats" class="student-stats"></dl><section id="studentHistorySection" class="student-history" hidden aria-labelledby="studentHistoryHeading"><div class="panel-heading"><h3 id="studentHistoryHeading">個人作答紀錄</h3><button id="studentHistoryRefresh" class="plain-button" type="button">更新紀錄</button></div><p class="field-help">答對次數與連對進度以首次作答計算；喬修訂成功的獎金另外保留。</p><p id="studentHistoryStatus" class="history-status" role="status"></p><div id="studentHistoryRows" class="answer-records"></div></section><section class="recovery-section"><h3>換裝置繼續玩</h3><p>學生使用原座號與換機碼，可回到原本組別與進度。換機碼只能使用一次，10 分鐘內有效；使用後原裝置的登入會失效。</p><button id="issueRecovery" class="button button-navy" type="button">產生新的換機碼</button><div id="recoveryResult" class="recovery-result" hidden><span>請直接提供給這位學生</span><strong id="recoveryCode"></strong><p id="recoveryExpiry"></p><button id="copyRecovery" class="button button-light" type="button">複製換機碼</button></div><p id="recoveryError" class="inline-error" role="alert" hidden></p></section></dialog>
   <dialog id="recessDialog" aria-labelledby="recessDetailTitle">
@@ -115,7 +116,7 @@
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
   <noscript><p class="notice">教師控制室需要啟用 JavaScript 才能連線。</p></noscript>
-  <footer>北美知識大亨・教師控制室 v0.15.6<span>課堂遊戲幣與書展集點分開記錄</span></footer>
-<script src="/game/background-music.js?v=0.14.0" defer></script>
+  <footer>北美知識大亨・教師控制室 v0.15.7<span>課堂遊戲幣與書展集點分開記錄</span></footer>
+<script src="/game/background-music.js?v=0.15.7" defer></script>
 </body>
 </html>

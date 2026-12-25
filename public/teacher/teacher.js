@@ -261,7 +261,7 @@
     event.preventDefault(); if (state.busy || !state.connected) return; $('createError').hidden = true;
     const rules = { reward: Number($('reward').value), snowmobilePrice: Number($('snowmobilePrice').value), jeepPrice: Number($('jeepPrice').value) };
     if (rules.snowmobilePrice < rules.reward || rules.jeepPrice < rules.snowmobilePrice) { $('createError').textContent = '雪地摩托車價格不得低於答對獎金，吉普車價格不得低於雪地摩托車。'; $('createError').hidden = false; return; }
-    const body = { title: $('roomTitle').value.trim(), classId: selectedClassId(), capacity: capacity(), groupCount: Number($('createGroupCount').value), economyEnabled: true, rules };
+    const body = { title: $('roomTitle').value.trim(), classId: selectedClassId(), capacity: capacity(), groupCount: Number($('createGroupCount').value), economyEnabled: true, cardEdition: 157, rules };
     if (!body.title) { $('roomTitle').focus(); return; }
     const fingerprint = JSON.stringify(body); if (!createAttempt || createAttempt.fingerprint !== fingerprint) createAttempt = { fingerprint, body: { ...body, requestId: uuid() } };
     state.busy = true; updateControls();

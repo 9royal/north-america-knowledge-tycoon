@@ -43,7 +43,7 @@
   $('regCharacters').insertAdjacentHTML('afterend', '<div id="regAbility" hidden aria-live="polite"></div>');
   $('modeClass').querySelector('small').textContent = '每題換人・個人賺幣換車';
   $('finishClass').textContent = '離開場次';
-  document.querySelector('footer>span').textContent = 'v0.13.6 · 北美知識大亨｜閱讀、擲骰，出發探索。';
+  document.querySelector('footer>span').textContent = 'v0.15.7 · 北美知識大亨｜閱讀、擲骰，出發探索。';
   $('gameTeacher').textContent = $('regTeacher').textContent = '教師專區';
 
   function readSaved(code, seat) {
@@ -63,7 +63,7 @@
   async function api(path, options = {}) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
-    const headers = { Accept: 'application/json', 'X-NA-Classroom-Version': '14' };
+    const headers = { Accept: 'application/json', 'X-NA-Classroom-Version': '15' };
     const token = options.token === undefined ? credential?.token : options.token;
     if (token) headers.Authorization = 'Bearer ' + token;
     if (options.body) headers['Content-Type'] = 'application/json';
@@ -219,7 +219,9 @@
     }
     if (justEnded && animating) { session++; animating = false; }
     remote = state; connected = true; connectionError = '';
-    if (state.room.status === 'ended') { globalThis.NASound?.stopAll(); globalThis.NAPropertyUI?.hideDecision(); }
+    if (justEnded) globalThis.NASound?.stopAll();
+    if (state.room.status === 'ended' && isIndividual()) { heldFeedback = null; dismissedFeedback = state.lastAnswer?.turnId || ''; }
+    if (state.room.status === 'ended') { if (justEnded) globalThis.NAPropertyUI?.closeAssets?.(); globalThis.NAPropertyUI?.hideDecision(); }
     selectedDice = Math.min(selectedDice, window.NAClassroom.VEHICLES.find(v => v.id === (assetOwner(state).vehicle || 'scooter')).maxDice);
     const holdingEvent = ['question', 'property'].includes(state.pending?.status) && viewKey === questionViewKey(state.pending) + ':event';
     ui.applyOnline(state, !animating && !options.keepPosition && !holdingEvent, selectedDice);
@@ -378,7 +380,7 @@
           { label: '你本段答對', value: `${player.correctThisStage} 題` },
           { label: personal && myAssets != null ? '你的總資產' : personal ? '你的遊戲幣' : '本組遊戲幣', value: `${personal ? (myAssets ?? player.coins) : team?.coins || 0} 幣` }
         ],
-        ...(honors?.length ? { honors, ownId: player.id, groupName: team.name } : {}),
+        ...(honors?.length ? { honors, completionSound:'completionApplause', ownId: player.id, groupName: team.name } : {}),
         message: remote.room.status === 'ended'
           ? '已完成的作答與進度已保存在這個場次；尚未作答的題目不計入成果。'
           : '本組已完成兩輪，等待老師開啟下一局。個人作答與原有組資產均已保留。',
@@ -474,7 +476,8 @@
     const toll = pending.tollReceipt;
     const note = [
       pending.event ? `${pending.event.title}｜${pending.event.detail}` : '',
-      toll ? `${seatLabel(pending.seat)}支付 ${toll.amount} 幣過路費${toll.amount < toll.required ? '（以現有現金支付）' : ''}` : '',
+      toll?.sales?.length ? '銀行回收 ' + toll.sales.map(item => (names[item.tileIndex] || '') + item.label + ' ＋' + item.amount + ' 幣').join('、') : '',
+      toll?.waived ? seatLabel(pending.seat) + '使用免繳通行券，本次免付過路費' : toll ? `${seatLabel(pending.seat)}支付 ${toll.amount} 幣過路費${toll.amount < toll.required ? '（以現有現金支付）' : ''}` : '',
       pending.landLocked ? '完成自己的第一圈後才可買地' : ''
     ].filter(Boolean).join(' · ');
     showQuestion(pending.question, note);
@@ -646,7 +649,7 @@
         $('eventChoice').append(button);
       }
     } else {
-      const button = make('button', '', '開始閱讀挑戰');
+      const button = make('button', '', pending.status === 'property' ? '前往土地交易' : pending.tollReceipt ? '查看過路費與挑戰' : '開始閱讀挑戰');
       button.onclick = async () => {
         if (animating) return;
         await travelEvent(pending);
@@ -873,6 +876,12 @@
     isActive: active,
     isIndividual,
     canUseVehicle: () => mayAct() && !remote.pending && !heldFeedback,
+    sell(item, revision) {
+      if (!mayAct() || remote.pending || heldFeedback) return;
+      return mutate('/api/student/sell', { item:item.key, amount:item.amount, revision }, result => {
+        ui.notice('銀行已回收' + item.label + '，入帳 ' + result.transaction.amount + ' 幣。');
+      });
+    },
     vehicle(vehicle, action) {
       if (!mayAct() || remote.pending || heldFeedback) return;
       return mutate('/api/student/vehicle', { vehicle, action }, result => {

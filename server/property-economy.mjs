@@ -35,8 +35,8 @@ export function assetTotals(room, player, group) {
   if (!economyEnabled(room)) return {};
   const properties = publicProperties(room, group).filter(property => property.ownerId === player.id);
   const propertyValue = properties.reduce((sum, property) => sum + property.invested, 0);
-  const vehicleValue = (player.ownedVehicles.includes('snowmobile') ? room.rules.snowmobilePrice : 0)
-    + (player.ownedVehicles.includes('jeep') ? room.rules.jeepPrice : 0);
+  const vehicleValue = (player.ownedVehicles.includes('snowmobile') ? (player.vehiclePaid?.snowmobile ?? room.rules.snowmobilePrice) : 0)
+    + (player.ownedVehicles.includes('jeep') ? (player.vehiclePaid?.jeep ?? room.rules.jeepPrice) : 0);
   return {
     propertyValue, vehicleValue, totalAssets: player.coins + propertyValue + vehicleValue,
     landCount: properties.length, houseCount: properties.filter(property => property.level > 0).length,

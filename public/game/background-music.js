@@ -33,7 +33,8 @@
   let voiceDuck = false, applauseDuck = false;
   const active = () => state === 'playing' || state === 'loading';
   const classroom = () => !teacher && (doc.body.classList.contains('classroom') || !!root.NAVehicleControls?.isClass());
-  const allowed = () => !muted && !classroom() && !identity?.hidden && !doc.hidden && doc.visibilityState !== 'hidden';
+  let presenting = false, resumeAfter = false;
+  const allowed = () => !presenting && !muted && !classroom() && !identity?.hidden && !doc.hidden && doc.visibilityState !== 'hidden';
 
   function adjust(fadeMs = 0) {
     if (fade !== null) { root.cancelAnimationFrame(fade); fade = null; }
@@ -57,10 +58,10 @@
       : state === 'blocked' ? '請點按重試' : state === 'error' ? '配樂載入失敗' : '';
     for (const { group, toggle, slider, value, status } of controls) {
       group.setAttribute('data-state', state);
-      group.hidden = !!identity?.hidden;
-      toggle.disabled = slider.disabled = student || muted;
+      group.hidden = false;
+      toggle.disabled = slider.disabled = student || muted || !!identity?.hidden;
       toggle.setAttribute('aria-pressed', String(active()));
-      toggle.textContent = student ? '課堂配樂' : muted ? '配樂靜音'
+      toggle.textContent = identity?.hidden ? '登入後播放配樂' : student ? '課堂配樂' : muted ? '配樂靜音'
         : state === 'error' || state === 'blocked' ? '重試配樂' : active() ? '暫停配樂' : '播放配樂';
       slider.value = String(volume);
       slider.setAttribute('aria-valuetext', volume + '%');
@@ -171,6 +172,13 @@
   });
   doc.addEventListener('visibilitychange', refresh);
   root.addEventListener('pagehide', () => pause());
-  root.NABackgroundMusic = Object.freeze({ refresh, state: () => ({ state, enabled, volume, duck }) });
+  root.NABackgroundMusic = Object.freeze({ refresh,
+    awards(on) {
+      if (!teacher || presenting === on) return;
+      presenting = on;
+      if (on) { resumeAfter = active(); if (resumeAfter) pause(); }
+      else if (resumeAfter) { resumeAfter = false; play(); }
+    },
+    state: () => ({ state, enabled, volume, duck }) });
   adjust(); display();
 })(window);

@@ -137,7 +137,10 @@
     globalThis.NAPropertyUI?.updateAssets({ visible: enabled, disabled: busy || saveFailed,
       player: onlineState?.player || (progress ? engine.assetSummary(progress) : null),
       properties: onlineState ? onlineState.group?.properties || [] : localProperties(),
-      ownerId: onlineState?.player.id || progress?.studentId, names });
+      ownerId: onlineState?.player.id || progress?.studentId, names,
+      revision: onlineState?.group?.revision,
+      canSell: !!onlineState && !!window.NAOnline?.canUseVehicle(),
+      onSell: (item, revision) => window.NAOnline.sell(item, revision) });
   }
   function updateModeUI() {
     document.body.classList.toggle('classroom', isClass());
@@ -373,11 +376,12 @@
     vehicles.forEach((v, i) => {
       const owned = progress.ownedVehicles.includes(v.id), equipped = progress.vehicle === v.id;
       const prerequisite = i === 0 || progress.ownedVehicles.includes(vehicles[i - 1].id);
-      const price = priceOf(v.id);
+      const price = onlineState?.player?.vehiclePrices?.[v.id] ?? priceOf(v.id);
       const card = el('article', 'garageCard' + (equipped ? ' equipped' : ''));
       const img = el('img'); img.src = VEHICLE_ART[artKey(character, v.id)].file;
       img.alt = chars[character] + '搭乘' + v.name;
       const tag = el('span', 'statusTag', equipped ? '正在搭乘' : owned ? '已經擁有' : '等待解鎖');
+      if (!owned && price < priceOf(v.id)) tag.textContent = '優惠價 · 原價 ' + priceOf(v.id) + ' 幣';
       card.append(img, tag, el('h3', '', v.name), el('p', '', v.maxDice === 1 ? '每回合擲 1 顆骰子。' : `每回合可選擇擲 1${v.maxDice === 3 ? '、2 或 3' : ' 或 2'} 顆骰子。`), el('div', 'price', owned ? '已擁有' : `${price} 遊戲幣`));
       const button = el('button');
       button.textContent = equipped ? '目前座駕' : owned ? '換乘這台' : !prerequisite ? '先取得雪地摩托車' : progress.coins < price ? `還差 ${price - progress.coins} 幣` : '購買並換乘';

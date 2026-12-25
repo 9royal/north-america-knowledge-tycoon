@@ -179,7 +179,7 @@ test('student classroom stays silent, including a first click on the classroom s
 test('teacher big screen requires login and an explicit play click, even on reload', () => {
   const storage = new Map();
   const g = setup({ teacher: true, storage });
-  assert.equal(g.group.hidden, true);
+  assert.equal(g.group.hidden, false); assert.equal(g.button.disabled, true);
   g.button.fire('click'); g.login(true);
   assert.equal(g.group.hidden, false);
   g.document.fire('click');
@@ -192,7 +192,7 @@ test('teacher big screen requires login and an explicit play click, even on relo
   g.button.fire('click');
   g.login(false);
   assert.equal(g.audio.paused, true);
-  assert.equal(g.group.hidden, true);
+  assert.equal(g.group.hidden, false); assert.equal(g.button.disabled, true);
   const again = setup({ teacher: true, storage });
   again.login(true); again.document.fire('click');
   assert.equal(again.attempts.length, 0);

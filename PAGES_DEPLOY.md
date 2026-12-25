@@ -1,8 +1,10 @@
-# Cloudflare Pages 外部部署與認證復原（v0.15.6）
+# Cloudflare Pages 外部部署與認證復原（v0.15.7）
 
 正式網址：https://north-america-knowledge-tycoon.pages.dev/game/；教師端：https://north-america-knowledge-tycoon.pages.dev/teacher/。
 
-本版合併 v0.15.2 重建備份的 D1 設定機制，保留新版教室版面與頒獎功能。2026-12-25 已完成正式部署，Google 教師登入與既有場次、紀錄讀取均已實測。兩組學生與頒獎輪播測試使用獨立預覽資料庫。
+v0.15.7 沿用原有 D1 與 Google 設定，無需執行資料庫遷移。新教師頁建立場次時指定 cardEdition 157，學生端通訊版本為 15。既有場次可用新版學生頁接續。
+
+v0.15.6 合併 v0.15.2 重建備份的 D1 設定機制，保留新版教室版面與頒獎功能。2026-12-25 已完成正式部署，Google 教師登入與既有場次、紀錄讀取均已實測。兩組學生與頒獎輪播測試使用獨立預覽資料庫。
 
 ## 認證與資料
 

@@ -26,13 +26,13 @@ function noPrivateData(value) {
   }
 }
 
-async function fixture(t, { count = 2, groupCount = 1, economy = true, characters = [], reward = 10, firstLap = false, preexistingLobby = false } = {}) {
+async function fixture(t, { modern = false, count = 2, groupCount = 1, economy = true, characters = [], reward = 10, firstLap = false, preexistingLobby = false } = {}) {
   const DB = await createMigratedD1(fileURLToPath(new URL('../drizzle/', import.meta.url)));
   t.after(() => DB.close());
   let values = [];
   const env = { DB, CLASSROOM_SECRET: 'property-tests-only-not-a-production-secret-2026' };
   const options = { now: () => Date.parse('2026-12-17T06:00:00Z'), uuid: randomUUID, random: () => values.length ? values.shift() : 0 };
-  async function api(path, { method = 'GET', body, token, teacher, version = 14 } = {}) {
+  async function api(path, { method = 'GET', body, token, teacher, version = modern ? 15 : 14 } = {}) {
     const headers = new Headers({ 'X-NA-Classroom-Version': String(version) });
     if (body) headers.set('content-type', 'application/json');
     if (token) headers.set('authorization', `Bearer ${token}`);
@@ -43,10 +43,12 @@ async function fixture(t, { count = 2, groupCount = 1, economy = true, character
   const post = (path, body, auth = {}) => api(path, { method: 'POST', body: { requestId: randomUUID(), ...body }, ...auth });
   const room = success(await post('/api/teacher/rooms', {
     title: 'Property API isolated test', classId: 701, groupCount,
-    economyEnabled: economy, rules: { reward, snowmobilePrice: 30, jeepPrice: 60 }
+    economyEnabled: economy, ...(modern ? { cardEdition:157 } : {}), rules: { reward, snowmobilePrice: 30, jeepPrice: 60 }
   }, { teacher: TEACHER })).room;
   const students = [];
-  for (let i = 0; i < count; i++) students.push(success(await post(`/api/rooms/${room.code}/join`, { seat: i + 1, character: characters[i] ?? 4 })));
+  const join = async i => success(await post(`/api/rooms/${room.code}/join`, { seat: i + 1, character: characters[i] ?? 4 }));
+  if (modern) students.push(...await Promise.all(Array.from({ length:count }, (_,i) => join(i))));
+  else for (let i = 0; i < count; i++) students.push(await join(i));
   const action = (name, extra = {}) => post(`/api/teacher/rooms/${room.id}/action`, { action: name, ...extra }, { teacher: TEACHER });
   const state = async student => success(await api('/api/student/state', { token: student.token })).state;
   const stored = async () => JSON.parse((await DB.prepare('SELECT state_json FROM classroom_rooms WHERE id = ?').bind(room.id).first()).state_json);
@@ -416,4 +418,125 @@ test('Jo first-answer revision keeps one toll receipt and charges no second paym
   assert.equal(revised.state.player.tollsPaid, 4); assert.equal(revised.state.player.totalAnswered, 1);
   assert.equal(revised.lastAnswer.tollReceipt.id, rolled.transaction.id);
   assert.equal((await f.state(owner)).player.coins, 4);
+});
+
+import { drawEvent, coverToll } from '../server/classroom-cards.mjs';
+
+test('v157 group decks are independent with six distinct cards per cycle and six equal chest intervals', () => {
+  const room = {rules:{reward:10}}, player = {id:'a',coins:0,totalEarned:0};
+  for (const rolledPos of [5,13]) {
+    const group = {};
+    const draw = () => {
+      const turn = {rolledPos};
+      drawEvent(room,group,player,turn,()=>0.41);
+      return turn.event.title;
+    };
+    const a = Array.from({length:6},draw), b = Array.from({length:6},draw);
+    assert.equal(new Set(a).size,6); assert.equal(new Set(b).size,6);
+    assert.notEqual(a.at(-1),b[0]);
+  }
+  const prizes = Array.from({length:6},(_,i) => {
+    const turn = {rolledPos:29};
+    drawEvent(room,{decks:{fate:{cards:['神祕寶箱']}}},player,turn,()=>(i+.5)/6);
+    return turn.event.prize;
+  });
+  assert.deepEqual(prizes,['黃金寶藏','旅遊津貼','建築補助券','載具優惠券','免繳通行券','知識獎勵券']);
+  assert.equal(player.perks.vehicle,50);
+  drawEvent(room,{decks:{chance:{cards:['交通優惠']}}},player,{rolledPos:5},()=>0);
+  assert.equal(player.perks.vehicle,50);
+});
+
+test('v157 express stops at owned flag, zero cash recovers only once and keeps the country question', async t => {
+  const f = await fixture(t,{modern:true});
+  const a = await f.actor();
+  await f.edit(d => {
+    const g = d.groups[0], p = d.players.find(x=>x.id===a.state.player.id);
+    const other = d.players.find(x=>x.id!==p.id);
+    p.pos=4; g.decks={chance:{cards:['北美特快車']}};
+    g.properties[8]={ownerId:other.id,level:2,invested:70};
+    g.properties[1]={ownerId:p.id,level:0,invested:20};
+    g.seen=BANK.filter(q=>Number(q.tile_id)===8).map(q=>q.id);
+  });
+  const requestId=randomUUID();
+  const r=success(await f.roll(a,{requestId}));
+  assert.equal(r.state.pending.finalPos,8);
+  assert.equal(r.state.pending.question.tile_name,'美國');
+  assert.equal(r.transaction.amount,12);assert.equal(r.transaction.sales[0].amount,14);
+  assert.equal(r.state.player.coins,2);
+  assert.equal(r.state.group.members.find(x=>x.id!==r.state.player.id).coins,12);
+  assert.equal(r.state.group.decks,undefined);
+  assert.deepEqual(success(await f.roll(a,{requestId})).transaction,r.transaction);
+  await f.answer(a,r.state,true);assert.notEqual((await f.actor()).token,a.token);
+});
+
+test('v157 pass precedes liquidation and multiple assets cannot create debt',()=>{
+  const room={rules:{reward:10,snowmobilePrice:30,jeepPrice:60}};
+  const p={id:'p',coins:0,vehicle:'jeep',ownedVehicles:['scooter','snowmobile','jeep'],diceCount:3,perks:{pass:1}};
+  assert.equal(coverToll(room,p,{},12).waived,true);assert.equal(p.vehicle,'jeep');
+  assert.equal(coverToll(room,p,{},70).sales.length,2);
+  assert.equal(p.coins,63);assert.equal(p.vehicle,'scooter');assert.equal(p.diceCount,1);
+});
+
+test('v157 discounted vehicle and house use actual costs, sale replay and stale quotes are safe',async t=>{
+  const f=await fixture(t,{modern:true}),a=await f.actor(), auth={token:a.token};
+  await f.edit(d=>{
+    const p=d.players.find(x=>x.id===a.state.player.id);
+    p.coins=100;p.perks={build:50,vehicle:50};
+    d.groups[0].properties[1]={ownerId:p.id,level:0,invested:20};
+  });
+  const purchase=success(await f.post('/api/student/vehicle',{action:'purchase',vehicle:'snowmobile'},auth));
+  assert.equal(purchase.state.player.vehicleValue,15);assert.equal(purchase.state.player.totalAssets,120);
+  const sale={item:'snowmobile',revision:purchase.state.group.revision,amount:10,requestId:randomUUID()};
+  const result=success(await f.post('/api/student/sell',sale,auth));
+  assert.equal(result.state.player.coins,95);assert.equal(result.state.player.totalAssets,115);
+  assert.equal(success(await f.post('/api/student/sell',sale,auth)).replayed,true);
+  denied(await f.post('/api/student/sell',{...sale,requestId:randomUUID()},auth),409,'quote_expired');
+  const state=success(await f.roll(a)).state;
+  assert.equal(state.pending.property.cost,10);
+  const after=success(await f.property(a,state.pending.id,'build')).state;
+  assert.equal(after.player.propertyValue,30);assert.equal(after.player.perks.build,undefined);
+  assert.deepEqual(after.player.saleItems.map(x=>x.amount),[5,19]);
+  denied(await f.post('/api/student/sell',{...sale,requestId:randomUUID()},auth),409,'bank_unavailable');
+});
+
+test('v157 31 simultaneous joins across 6 groups, card choices and answer multipliers', async t=>{
+  const f=await fixture(t,{modern:true,count:31,groupCount:6,firstLap:true});
+  assert.equal((await f.stored()).players.length,31);
+  await f.edit(d=>{
+    d.groups.forEach((g,i)=>{
+      const p=d.players.find(x=>x.id===g.memberIds[0]);
+      p.pos=i===2?12:4;
+      g.decks={chance:{cards:[i===1?'自由旅行':'知識加倍']},fate:{cards:['神祕寶箱']}};
+    });
+  });
+  const actors=await Promise.all(Array.from({length:6},(_,i)=>f.actor(i)));
+  const all=await Promise.all(actors.map(s=>f.roll(s)));
+  for (const [i,r] of all.entries()) {
+    const a=actors[i];let state=success(r).state;
+    if(i===1) {
+      const turn=state.pending;assert.equal(new Set(turn.choiceTargets).size,3);
+      state=success(await f.post('/api/student/destination',{turnId:turn.id,destination:turn.choiceTargets[0]},{token:a.token})).state;
+    }
+    if(i===2)assert.equal(state.player.coins,20);
+    const ans=await f.answer(a,state,true);
+    assert.equal(ans.lastAnswer.reward,i===1||i===2?10:20);
+    assert.notEqual((await f.actor(i)).token,a.token);
+  }
+  assert.equal(success(await f.action('end')).summary.answered,6);
+});
+
+test('v157 chest triple is spent on this question, maintenance cannot force a sale and old clients are blocked',async t=>{
+  const f=await fixture(t,{modern:true}),a=await f.actor();
+  denied(await f.api('/api/student/state',{version:14,token:a.token}),426,'client_update_required');
+  await f.edit(d=>{
+    const p=d.players.find(x=>x.id===a.state.player.id);
+    p.pos=12;d.groups[0].decks={fate:{cards:['神祕寶箱']}};
+  });
+  f.random([0,.95,0]);
+  const turn=success(await f.roll(a)).state;
+  assert.equal(turn.pending.event.prize,'知識獎勵券');
+  assert.equal((await f.answer(a,turn,true)).lastAnswer.reward,30);
+  const player={id:'p',coins:1,totalEarned:1},group={properties:{3:{ownerId:'p',level:2}},decks:{fate:{cards:['房屋維護']}}};
+  drawEvent({rules:{reward:10}},group,player,{rolledPos:13},()=>0);
+  assert.equal(player.coins,0);assert.equal(group.properties[3].level,2);
 });

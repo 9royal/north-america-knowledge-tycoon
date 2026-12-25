@@ -40,7 +40,7 @@ async function onlineFate() {
   // The extracted service functions retain their production economy dependency;
   // load its actual exports instead of replacing the landing guard with a stub.
   const economy = await import('../server/property-economy.mjs');
-  const context = vm.createContext({ TextEncoder, crypto: webcrypto, ...economy, LEGACY_BANK: JSON.parse(read('server/question-bank-v0.10.json')) });
+  const context = vm.createContext({ TextEncoder, crypto: webcrypto, ...economy, ...await import('../server/classroom-cards.mjs'), LEGACY_BANK: JSON.parse(read('server/question-bank-v0.10.json')) });
   const preamble = serverSource.slice(serverSource.indexOf('const DEFAULT_RULES'), serverSource.indexOf('function validateRules('));
   vm.runInContext(preamble
     + section(serverSource, 'async function digest(', 'async function mac(')

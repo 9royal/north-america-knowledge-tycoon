@@ -10,6 +10,7 @@ const graph=[
   ['hints','server/character-hints.json'],
   ['abilities','server/character-abilities.mjs'],
   ['properties','server/property-economy.mjs'],
+  ['cards','server/classroom-cards.mjs'],
   ['recess','server/recess-service.mjs'],
   ['legacyBank','server/question-bank-v0.10.json'],
   ['classroom','server/classroom-service.mjs'],

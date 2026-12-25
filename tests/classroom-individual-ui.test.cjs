@@ -328,7 +328,7 @@ test('single-player vehicle trial can play a third turn while recess still stops
   assert.equal(flash.context.arrivals, 0);
 });
 
-test('every student API request advertises version 14 without changing saved credential keys', async () => {
+test('every student API request advertises version 15 without changing saved credential keys', async () => {
   const calls = [], context = vm.createContext({
     AbortController, setTimeout, clearTimeout, credential: { token: 'fixture-only' },
     fetch: async (route, options) => { calls.push({ route, options }); return { ok: true, headers: { get: () => 'application/json' }, json: async () => ({ ok: true }) }; }
@@ -336,7 +336,7 @@ test('every student API request advertises version 14 without changing saved cre
   vm.runInContext(section(onlineSource, '  async function api(', '  renderReg = function ()'), context);
   await context.api('/api/student/state');
   await context.api('/api/student/answer', { body: { requestId: 'fixture-request' } });
-  assert.ok(calls.every(call => call.options.headers['X-NA-Classroom-Version'] === '14'));
+  assert.ok(calls.every(call => call.options.headers['X-NA-Classroom-Version'] === '15'));
   assert.match(onlineSource, /sessionKey = 'NA_classroom_active_v10'/);
   assert.match(onlineSource, /tokenPrefix = 'NA_classroom_token_v10_'/);
 });

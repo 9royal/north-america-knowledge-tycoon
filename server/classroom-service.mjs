@@ -4,6 +4,8 @@ import LEGACY_BANK from './question-bank-v0.10.json' with { type: 'json' };
 import { abilityFor, abilityFields, recordFirstAnswer, countAbilityUse, movementOptions, evidenceFor } from './character-abilities.mjs';
 import { PROPERTY_TILES, economyEnabled, economyRules, propertyAt, publicProperties, assetTotals } from './property-economy.mjs';
 
+import { newRules, drawEvent, price, quotes, sell, coverToll } from './classroom-cards.mjs';
+
 const DEFAULT_RULES = { reward: 10, snowmobilePrice: 30, jeepPrice: 60 };
 const VEHICLES = { scooter: 1, snowmobile: 2, jeep: 3 };
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -39,7 +41,7 @@ function destinationSteps(from, to) {
 }
 function requireClassroomClient(request, room) {
   const version = request.headers.get('x-na-classroom-version');
-  if (individualAssets(room) && !(economyEnabled(room) ? version === '14' : ['13', '14'].includes(version))) fail(426, 'client_update_required', '課堂介面已更新，請重新整理頁面後繼續；原有進度仍保留。');
+  if (individualAssets(room) && version !== '15' && (newRules(room) || !(economyEnabled(room) ? version === '14' : ['13', '14'].includes(version)))) fail(426, 'client_update_required', '課堂介面已更新，請重新整理頁面後繼續；原有進度仍保留。');
 }
 function classDetails(classId) {
   const grade = Math.floor(classId / 100), number = classId % 100;
@@ -85,7 +87,7 @@ function unpack(row) { if (!row) fail(404, 'room_not_found', '找不到這個課
 async function byId(db, id) { return unpack(await db.prepare('SELECT * FROM classroom_rooms WHERE id = ?').bind(id).first()); }
 async function byCode(db, code) { return unpack(await db.prepare('SELECT * FROM classroom_rooms WHERE code = ?').bind(String(code).toUpperCase()).first()); }
 function ownedRoom(room, id) { if (room.teacher_id !== id) fail(403, 'room_forbidden', '你無權管理這個場次。'); }
-function publicRoom(room) { return { id: room.id, code: room.code, title: room.title, classId: room.class_id, capacity: room.capacity, status: room.status, stage: room.stage, revision: room.revision, assetMode: individualAssets(room) ? 'individual' : 'shared', turnPolicy: individualAssets(room) ? 'cyclic-one' : 'two-rounds', abilitiesEnabled: individualAssets(room), economyEnabled: economyEnabled(room), ...(economyEnabled(room) ? { economyRules: economyRules(room) } : {}), ...(firstLapRequired(room) ? { firstLapRequired: true } : {}), clientVersion: individualAssets(room) ? economyEnabled(room) ? 14 : 13 : null, turnsPerRound: 1, turnsPerStage: individualAssets(room) ? null : 2, groupCount: room.group_count, requestedGroupCount: room.group_count, actualGroupCount: room.data.groups.length, rules: clone(room.rules), createdAt: iso(room.created_at), updatedAt: iso(room.updated_at) }; }
+function publicRoom(room) { return { id: room.id, code: room.code, title: room.title, classId: room.class_id, capacity: room.capacity, status: room.status, stage: room.stage, revision: room.revision, assetMode: individualAssets(room) ? 'individual' : 'shared', turnPolicy: individualAssets(room) ? 'cyclic-one' : 'two-rounds', abilitiesEnabled: individualAssets(room), economyEnabled: economyEnabled(room), ...(economyEnabled(room) ? { economyRules: economyRules(room) } : {}), ...(firstLapRequired(room) ? { firstLapRequired: true } : {}),  ...(newRules(room) ? { cardEdition:157 } : {}), clientVersion: newRules(room) ? 15 : individualAssets(room) ? economyEnabled(room) ? 14 : 13 : null, turnsPerRound: 1, turnsPerStage: individualAssets(room) ? null : 2, groupCount: room.group_count, requestedGroupCount: room.group_count, actualGroupCount: room.data.groups.length, rules: clone(room.rules), createdAt: iso(room.created_at), updatedAt: iso(room.updated_at) }; }
 function activePlayerId(group) {
   if (!group.memberIds.length) return null;
   return group.turnPolicy === 'cyclic-one' || group.turnIndex < group.memberIds.length * 2 ? group.memberIds[group.turnIndex % group.memberIds.length] : null;
@@ -96,7 +98,10 @@ function publicPlayer(room, player, now) {
   const pending = group?.pending;
   const personal = individualAssets(room);
   const status = !personal && player.answeredThisStage >= 2 ? 'complete' : pending?.playerId === player.id ? (['ability', 'choice', 'property'].includes(pending.status) ? 'choosing' : pending.status === 'revision' ? 'revising' : 'reading') : room.status !== 'active' || !group || activePlayerId(group) !== player.id ? 'waiting' : personal ? 'ready' : player.turnsUsed ? 'waiting' : 'not_started';
-  return { id: player.id, studentId: String(room.class_id) + String(player.seat).padStart(2, '0'), seat: player.seat, character: player.character, groupId: player.groupId || null, groupNumber: group ? room.data.groups.indexOf(group) + 1 : null, ...(personal ? { ...publicAssets(player), ...assetTotals(room, player, group), ...(firstLapRequired(room) ? { firstLapComplete: firstLapComplete(player) } : {}), ...abilityFields(player), abilityActive: Boolean(pending?.playerId === player.id && pending.ability && !['declined', 'unavailable'].includes(pending.ability.phase)) } : {}), turnsUsed: player.turnsUsed, answeredThisStage: player.answeredThisStage, correctThisStage: player.correctThisStage, totalAnswered: player.totalAnswered, correctTotal: player.correctTotal, stage: room.stage, revision: room.revision, status, lastSeen: iso(player.lastSeen), online: now - player.lastSeen < 90000 };
+  return { id: player.id, studentId: String(room.class_id) + String(player.seat).padStart(2, '0'), seat: player.seat, character: player.character, groupId: player.groupId || null, groupNumber: group ? room.data.groups.indexOf(group) + 1 : null, ...(personal ? { ...publicAssets(player), ...assetTotals(room, player, group),
+    ...(newRules(room) ? { perks:clone(player.perks || {}), vehiclePrices:{
+      snowmobile:price(player,'vehicle',room.rules.snowmobilePrice), jeep:price(player,'vehicle',room.rules.jeepPrice)
+    } } : {}), ...(firstLapRequired(room) ? { firstLapComplete: firstLapComplete(player) } : {}), ...abilityFields(player), abilityActive: Boolean(pending?.playerId === player.id && pending.ability && !['declined', 'unavailable'].includes(pending.ability.phase)) } : {}), turnsUsed: player.turnsUsed, answeredThisStage: player.answeredThisStage, correctThisStage: player.correctThisStage, totalAnswered: player.totalAnswered, correctTotal: player.correctTotal, stage: room.stage, revision: room.revision, status, lastSeen: iso(player.lastSeen), online: now - player.lastSeen < 90000 };
 }
 function publicGroup(room, group, now) {
   const members = group.memberIds.map(id => publicPlayer(room, room.data.players.find(p => p.id === id), now));
@@ -144,7 +149,7 @@ function publicAnswer(room, answer) {
   if (!answer || answer.finalized === false) return null;
   return { ...clone(answer), questionRevision: questionRevision(answer), question: safeQuestion(storedQuestion(room, answer)) };
 }
-function stateFor(room, player, bank, now) { const group = room.data.groups.find(g => g.id === player.groupId); return { room: publicRoom(room), player: publicPlayer(room, player, now), group: group ? publicGroup(room, group, now) : null, pending: publicPending(room, group?.pending, bank), lastAnswer: publicAnswer(room, group?.lastAnswer) }; }
+function stateFor(room, player, bank, now) { const group = room.data.groups.find(g => g.id === player.groupId); return { room: publicRoom(room), player: { ...publicPlayer(room, player, now), ...(newRules(room) ? { saleItems:quotes(room,player,group) } : {}) }, group: group ? publicGroup(room, group, now) : null, pending: publicPending(room, group?.pending, bank), lastAnswer: publicAnswer(room, group?.lastAnswer) }; }
 function snapshot(room, now) { const players = room.data.players.map(p => publicPlayer(room, p, now)); return { ok: true, room: publicRoom(room), players, groups: room.data.groups.map(g => publicGroup(room, g, now)), summary: { joined: players.length, capacity: room.capacity, completed: individualAssets(room) ? null : players.filter(p => p.answeredThisStage >= 2).length, participated: players.filter(p => p.answeredThisStage > 0).length, answered: players.reduce((n, p) => n + p.answeredThisStage, 0), correct: players.reduce((n, p) => n + p.correctThisStage, 0), online: players.filter(p => p.online).length } }; }
 function groupingSignature(room) { return `${room.group_count}:` + room.data.players.map(p => p.id).sort().join(','); }
 function regroup(room, ctx) {
@@ -193,7 +198,7 @@ function chooseQuestion(room, group, bank, ctx, tile = null, kind = null) {
     return true;
   });
   const fresh = pool.filter(q => !group.seen.includes(q.id)), anyFresh = all.filter(q => !group.seen.includes(q.id));
-  const chosen = pick(fresh.length ? fresh : anyFresh.length ? anyFresh : pool.length ? pool : all, ctx);
+  const chosen = pick(fresh.length ? fresh : newRules(room) && [8,16,24].includes(tile) && pool.length ? pool : anyFresh.length ? anyFresh : pool.length ? pool : all, ctx);
   if (!group.seen.includes(chosen.id)) group.seen.push(chosen.id);
   return chosen.id;
 }
@@ -224,7 +229,9 @@ function settleProperty(room, player, group, turn, bank, ctx) {
   if (property && property.ownerId !== player.id) {
     const owner = room.data.players.find(person => person.id === property.ownerId && group.memberIds.includes(person.id));
     if (!owner) fail(500, 'stored_data_invalid', '土地持有人資料暫時無法讀取。');
-    const required = rules.tolls[property.level], amount = Math.min(player.coins, required);
+    const required = rules.tolls[property.level];
+    const recovery = newRules(room) ? coverToll(room, player, group, required) : {};
+    const amount = recovery.waived ? 0 : Math.min(player.coins, required);
     if (!Number.isSafeInteger(required) || !Number.isSafeInteger(amount) || amount < 0
       || !Number.isSafeInteger(owner.coins + amount)
       || !Number.isSafeInteger(assetTotals(room, owner, group).totalAssets + amount)
@@ -235,7 +242,7 @@ function settleProperty(room, player, group, turn, bank, ctx) {
     owner.tollsReceived = (owner.tollsReceived || 0) + amount;
     turn.tollReceipt = { id: `${turn.id}:toll`, type: 'toll', turnId: turn.id,
       playerId: player.id, character: player.character, payeeId: owner.id,
-      payeeSeat: owner.seat, tileIndex, level: property.level, required, amount,
+      ...recovery, payeeSeat: owner.seat, tileIndex, level: property.level, required, amount,
       coinsAfter: player.coins, payeeCoinsAfter: owner.coins, at: iso(ctx.now()) };
     return turn.tollReceipt;
   }
@@ -245,12 +252,13 @@ function settleProperty(room, player, group, turn, bank, ctx) {
   }
   if (property?.level === rules.maxLevel) return null;
   const action = !property ? 'buy' : property.level === 0 ? 'build' : 'upgrade';
-  const cost = action === 'buy' ? rules.landPrice : action === 'build' ? rules.housePrice : rules.upgradePrice;
+  const base = action === 'buy' ? rules.landPrice : action === 'build' ? rules.housePrice : rules.upgradePrice;
+  const cost = action === 'buy' ? base : price(player, 'build', base);
   const owner = property ? room.data.players.find(person => person.id === property.ownerId) : null;
   turn.property = {
     tileIndex, name: bank.find(question => Number(question.tile_id) === tileIndex)?.tile_name || `第 ${tileIndex + 1} 格`,
     ownerId: property?.ownerId || null, ownerSeat: owner?.seat ?? null,
-    level: property?.level ?? 0, action, cost,
+    level: property?.level ?? 0, action, cost, ...(cost < base ? { base } : {}),
     toll: rules.tolls[property?.level ?? 0], canAfford: player.coins >= cost
   };
   turn.status = 'property';
@@ -261,7 +269,10 @@ async function settleLanding(room, player, group, turn, steps, bank, ctx) {
   advanceFirstLap(room, player, steps);
   turn.movementSteps = steps; turn.rolledPos = rolledPos; turn.finalPos = rolledPos;
   turn.status = 'question'; turn.event = null; turn.choiceTargets = [];
-  if ([5, 21].includes(rolledPos)) {
+  if (newRules(room) && [5,13,21,29].includes(rolledPos)) {
+    drawEvent(room, group, player, turn, ctx.random);
+    if (turn.finalPos !== null) advanceFirstLap(room, player, turn.event.step ?? destinationSteps(rolledPos, turn.finalPos));
+  } else if ([5, 21].includes(rolledPos)) {
     const index = Math.floor(ctx.random() * 6);
     const events = [
       { type: 'chance', title: '順風旅行', detail: '向前移動3格', step: 3 },
@@ -324,7 +335,7 @@ async function createRoom(request, env, body, ctx) {
   const previous = await env.DB.prepare('SELECT * FROM classroom_rooms WHERE teacher_id = ? AND create_request_id = ?').bind(owner, body.requestId).first();
   if (previous) { if (previous.create_fingerprint !== stamp) fail(409, 'idempotency_conflict', '同一操作編號不能建立不同場次。'); return json({ ok: true, room: publicRoom(unpack(previous)) }); }
   for (let attempt = 0; attempt < 10; attempt++) {
-    const id = ctx.uuid(), code = roomCode(), time = ctx.now(), state = { assetMode: 'individual', economyEnabled: body.economyEnabled === true, players: [], groups: [], teacherMutations: [], groupingSignature: '' };
+    const id = ctx.uuid(), code = roomCode(), time = ctx.now(), state = { assetMode: 'individual', economyEnabled: body.economyEnabled === true, ...(body.economyEnabled && body.cardEdition === 157 ? { cardEdition:157 } : {}), players: [], groups: [], teacherMutations: [], groupingSignature: '' };
     try {
       await env.DB.prepare('INSERT INTO classroom_rooms (id, code, teacher_id, title, class_id, capacity, status, stage, group_count, rules_json, state_json, revision, create_request_id, create_fingerprint, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)').bind(id, code, owner, title, body.classId, capacity, 'lobby', 1, groupCount, JSON.stringify(rules), JSON.stringify(state), body.requestId, stamp, time, time).run();
       return json({ ok: true, room: publicRoom(await byId(env.DB, id)) }, 201);
@@ -477,12 +488,18 @@ async function studentRequest(request, env, action, body, ctx, bank) {
         const property = propertyAt(group, offer.tileIndex), rules = economyRules(room);
         if (!PROPERTY_TILES.includes(offer.tileIndex) || offer.tileIndex !== pending.finalPos) fail(409, 'property_unavailable', '目前落點不開放土地交易。');
         if (body.action === 'buy' ? Boolean(property) : !property || property.ownerId !== player.id || property.level !== (body.action === 'build' ? 0 : 1)) fail(409, 'property_changed', '土地狀態已更新，請重新載入。');
-        const cost = body.action === 'buy' ? rules.landPrice : body.action === 'build' ? rules.housePrice : rules.upgradePrice;
+        const cost = body.action === 'buy' ? rules.landPrice : price(player,'build', body.action === 'build' ? rules.housePrice : rules.upgradePrice);
         if (assets.coins < cost) fail(409, 'insufficient_coins', '遊戲幣不足。', { required: cost, coins: assets.coins });
         assets.coins -= cost;
         group.properties ||= {};
         if (body.action === 'buy') group.properties[offer.tileIndex] = { ownerId: player.id, level: 0, invested: cost };
-        else { property.level++; property.invested += cost; }
+        else {
+          if (newRules(room)) {
+            (property.floors ||= []).push(cost);
+            if (player.perks) delete player.perks.build;
+          }
+          property.level++; property.invested += cost;
+        }
         const bought = propertyAt(group, offer.tileIndex);
         completedTransaction = { id: `${pending.id}:property`, type: { buy: 'landPurchase', build: 'houseBuild', upgrade: 'houseUpgrade' }[body.action],
           turnId: pending.id, playerId: player.id, character: player.character,
@@ -505,7 +522,7 @@ async function studentRequest(request, env, action, body, ctx, bank) {
         if (!history || !pending.firstAttempt || pending.ability?.id !== 'jo') fail(500, 'stored_data_invalid', '修訂作答紀錄暫時無法讀取。');
         const correct = body.optionIndex === question.correct_index, duplicateReward = correct && player.rewarded.includes(question.id);
         // Coins are integers. An odd base reward rounds down for the revision.
-        const reward = correct && !duplicateReward ? Math.floor(room.rules.reward / 2) : 0;
+        const reward = correct && !duplicateReward ? Math.floor(room.rules.reward * (pending.multiplier || 1) / 2) : 0;
         awardCoins(assets, player, question, reward);
         player.revisionAttempts = abilityFields(player).revisionAttempts + 1;
         if (correct) player.revisionCorrect = abilityFields(player).revisionCorrect + 1;
@@ -514,7 +531,7 @@ async function studentRequest(request, env, action, body, ctx, bank) {
         finishTurn(group, completedAnswer);
       } else {
         if (body.attempt !== undefined && body.attempt !== 1) fail(400, 'invalid_attempt', '這一題尚未開啟修訂機會。');
-        const correct = body.optionIndex === question.correct_index, duplicateReward = correct && player.rewarded.includes(question.id), reward = correct && !duplicateReward ? room.rules.reward : 0;
+        const correct = body.optionIndex === question.correct_index, duplicateReward = correct && player.rewarded.includes(question.id), reward = correct && !duplicateReward ? room.rules.reward * (pending.multiplier || 1) : 0;
         awardCoins(assets, player, question, reward);
         player.totalAnswered++; player.answeredThisStage++; if (correct) { player.correctTotal++; player.correctThisStage++; }
         const abilityTriggered = individualAssets(room) ? recordFirstAnswer(player, correct) : false;
@@ -529,6 +546,13 @@ async function studentRequest(request, env, action, body, ctx, bank) {
           completedAnswer = null; group.revision++;
         } else finishTurn(group, completedAnswer);
       }
+    } else if (action === 'sell') {
+      if (!newRules(room) || group.pending) fail(409, 'bank_unavailable', '請在自己擲骰前辦理變現。');
+      const item = quotes(room,player,group).find(x => x.key === body.item && x.amount === body.amount && x.amount > 0);
+      if (!item || body.revision !== group.revision) fail(409, 'quote_expired', '資產明細已變更，請重新確認。');
+      sell(player,group,item);
+      group.revision++;
+      completedTransaction = { id:body.requestId + ':sale', type:'sale', playerId:player.id, ...item, coinsAfter:player.coins, at:iso(ctx.now()) };
     } else if (action === 'vehicle') {
       if (group.pending) fail(409, 'pending_turn', '請先完成閱讀挑戰再換車。');
       if (!Object.hasOwn(VEHICLES, body.vehicle)) fail(400, 'invalid_vehicle', '載具不正確。');
@@ -536,8 +560,12 @@ async function studentRequest(request, env, action, body, ctx, bank) {
       if (body.action === 'purchase') {
         if (assets.ownedVehicles.includes(body.vehicle)) fail(409, 'already_owned', '已擁有這台載具。');
         if (body.vehicle === 'jeep' && !assets.ownedVehicles.includes('snowmobile')) fail(409, 'vehicle_locked', '請先取得雪地摩托車。');
-        cost = body.vehicle === 'snowmobile' ? room.rules.snowmobilePrice : room.rules.jeepPrice;
+        cost = price(player,'vehicle',body.vehicle === 'snowmobile' ? room.rules.snowmobilePrice : room.rules.jeepPrice);
         if (assets.coins < cost) fail(409, 'insufficient_coins', '遊戲幣不足。', { required: cost, coins: assets.coins });
+        if (newRules(room)) {
+          (player.vehiclePaid ||= {})[body.vehicle] = cost;
+          if (player.perks) delete player.perks.vehicle;
+        }
         assets.coins -= cost; assets.ownedVehicles.push(body.vehicle); assets.vehicle = body.vehicle;
       } else if (body.action === 'equip') { if (!assets.ownedVehicles.includes(body.vehicle)) fail(409, 'vehicle_not_owned', '尚未擁有這台載具。'); assets.vehicle = body.vehicle; }
       else fail(400, 'invalid_action', '換車操作不正確。');
@@ -606,7 +634,7 @@ export async function handleApi(request, env, bank, options = {}) {
     if ((match = path.match(/^\/api\/teacher\/rooms\/([^/]+)\/export$/)) && method === 'GET') { const room = await byId(env.DB, match[1]); ownedRoom(room, teacherId(request)); return exportCsv(room, bank); }
     if ((match = path.match(/^\/api\/rooms\/([^/]+)\/info$/)) && method === 'GET') { const room = await byCode(env.DB, match[1]); return json({ ok: true, room: publicRoom(room), joined: room.data.players.length }); }
     if ((match = path.match(/^\/api\/rooms\/([^/]+)\/join$/)) && method === 'POST') return await joinRoom(request, env, match[1], body, ctx, bank);
-    if ((match = path.match(/^\/api\/student\/(state|roll|destination|ability|answer|vehicle|property)$/)) && ((match[1] === 'state' && method === 'GET') || (match[1] !== 'state' && method === 'POST'))) return await studentRequest(request, env, match[1], body, ctx, bank);
+    if ((match = path.match(/^\/api\/student\/(state|roll|destination|ability|answer|vehicle|property|sell)$/)) && ((match[1] === 'state' && method === 'GET') || (match[1] !== 'state' && method === 'POST'))) return await studentRequest(request, env, match[1], body, ctx, bank);
     fail(404, 'not_found', '找不到這個API。');
   } catch (error) {
     if (error instanceof ApiError) return json({ ok: false, error: { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) } }, error.status);

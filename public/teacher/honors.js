@@ -62,6 +62,7 @@
     $('awardsPrev').disabled = index === 0;
     $('awardsNext').disabled = final;
     $('awardsPlay').textContent = final ? '從頭播放' : playing ? '暫停輪播' : '繼續輪播';
+    root.NAAwardAudio?.slide(final);
     if (final) playing = false;
     schedule();
   }
@@ -74,10 +75,12 @@
     index = 0; playing = true;
     const dialog = $('assetAwardsDialog');
     if (!dialog.open) dialog.showModal();
+    root.NAAwardAudio?.begin();
     render();
     return true;
   }
   function close() {
+    root.NAAwardAudio?.end();
     stop(); playing = false; slides = []; index = 0; room = null;
     if ($('assetAwardsDialog').open) $('assetAwardsDialog').close();
     $('awardCards').replaceChildren();
