@@ -53,7 +53,7 @@
   $('regCharacters').insertAdjacentHTML('afterend', '<div id="regAbility" hidden aria-live="polite"></div>');
   $('modeClass').querySelector('small').textContent = '每題換人・個人賺幣換車';
   $('finishClass').textContent = '離開場次';
-  document.querySelector('footer>span').textContent = 'v0.15.9 · 北美知識大亨｜閱讀、擲骰，出發探索。';
+  document.querySelector('footer>span').textContent = 'v0.15.10 · 北美知識大亨｜閱讀、擲骰，出發探索。';
   $('gameTeacher').textContent = $('regTeacher').textContent = '教師專區';
 
   function readSaved(code, seat) {
@@ -419,6 +419,7 @@
     return myTurn() ? '輪到你操作！組員可以一起討論。' : `現在由 ${seatLabel(seat)}操作，你可以一起閱讀與討論。`;
   }
 
+  let rosterState = null;
   sync = function () {
     base.sync();
     $('teamPanel').hidden = !active();
@@ -451,23 +452,28 @@
       $('personalAbility').replaceChildren(make('strong', '', `${info?.name || '角色能力'}｜${status}`), make('span', '', info?.short || '連續答對兩題可觸發'));
       $('personalAbility').classList.toggle('abilityReady', player.abilityReady || !!currentAbility);
     }
-    const members = $('teamMembers'); members.replaceChildren();
-    (team?.members || []).forEach(p => {
-      const item = make('li', p.id === team.activePlayerId && remote.room.status !== 'lobby' ? 'currentMember' : '');
-      if (personal) {
-        const swatch = make('span', 'playerSwatch'); swatch.style.backgroundColor = ui.playerColor(p.seat, p.id, remote); swatch.setAttribute('aria-hidden', 'true'); item.append(swatch);
-      }
-      item.append(make('span', 'memberSeat', `${seatLabel(p.seat)}${p.id === player.id ? '（你）' : ''}`));
-      const details = personal
-        ? `${chars[p.character]} · ${p.coins} 幣 · ${window.NAClassroom.VEHICLES.find(v => v.id === p.vehicle)?.name || '滑板車'} · ${p.answeredThisStage} 題`
-        : `${p.answeredThisStage}／2`;
-      item.append(make('small', '', details)); members.append(item);
-      if (hasAbilities()) {
-        const ability = make('span', 'memberAbility', globalThis.NACharacterAbilities?.progressText(p) || `連對 ${p.correctStreak || 0}／2`);
-        ability.classList.toggle('ready', !!p.abilityReady);
-        item.append(ability);
-      }
-    });
+    // Opening and closing feedback can call sync repeatedly for the same
+    // snapshot. The roster depends only on that snapshot, not the overlay.
+    if (rosterState !== remote) {
+      const members = $('teamMembers'); members.replaceChildren();
+      (team?.members || []).forEach(p => {
+        const item = make('li', p.id === team.activePlayerId && remote.room.status !== 'lobby' ? 'currentMember' : '');
+        if (personal) {
+          const swatch = make('span', 'playerSwatch'); swatch.style.backgroundColor = ui.playerColor(p.seat, p.id, remote); swatch.setAttribute('aria-hidden', 'true'); item.append(swatch);
+        }
+        item.append(make('span', 'memberSeat', `${seatLabel(p.seat)}${p.id === player.id ? '（你）' : ''}`));
+        const details = personal
+          ? `${chars[p.character]} · ${p.coins} 幣 · ${window.NAClassroom.VEHICLES.find(v => v.id === p.vehicle)?.name || '滑板車'} · ${p.answeredThisStage} 題`
+          : `${p.answeredThisStage}／2`;
+        item.append(make('small', '', details)); members.append(item);
+        if (hasAbilities()) {
+          const ability = make('span', 'memberAbility', globalThis.NACharacterAbilities?.progressText(p) || `連對 ${p.correctStreak || 0}／2`);
+          ability.classList.toggle('ready', !!p.abilityReady);
+          item.append(ability);
+        }
+      });
+      rosterState = remote;
+    }
     $('turnNotice').textContent = remote.pending?.status === 'property' && !myTurn() ? `等待 ${seatLabel(remote.pending.seat)}處理土地` : turnText();
     globalThis.NAPropertyUI?.setDecisionEnabled(mayAct());
     $('refreshClass').hidden = connected && !requestRetry;
@@ -1096,7 +1102,7 @@
         if (recent?.code === credential.code && recent.seat === credential.seat) localStorage.setItem(resumeKey, 'null');
       } catch { /* The server still holds the summary. */ }
     }
-    clearActiveCredential(); remote = null; heldFeedback = null; viewKey = ''; requestRetry = null;
+    clearActiveCredential(); rosterState = null; remote = null; heldFeedback = null; viewKey = ''; requestRetry = null;
     clearDisplayedQuestion();
     document.body.classList.remove('onlineClassroom'); $('teamPanel').hidden = true; $('teamQuestionNotice').hidden = true;
     hideAbilityPrompt(); $('personalAbility').hidden = true;

@@ -1261,3 +1261,65 @@ test('projected state and answer patches preserve archives, inactive teams, retr
   assert.deepEqual(replay.lastAnswer, completed.answer.lastAnswer);
   assert.deepEqual(await storedState(f, team.room), after);
 });
+
+async function beforeAnswerWrite(f, action) {
+  const prepare = f.DB.prepare.bind(f.DB);
+  let attempts = 0;
+  f.DB.prepare = sql => {
+    const stmt = prepare(sql);
+    if (!sql.includes('RETURNING revision, updated_at')) return stmt;
+    return { bind(...args) {
+      const query = stmt.bind(...args);
+      return { async first() {
+        if (++attempts === 1) await action();
+        return query.first();
+      } };
+    } };
+  };
+  return () => attempts;
+}
+
+test('six seats: concurrent heartbeats do not retry an answer or lose presence updates', async t => {
+  const f = await fixture(t), team = await cohort(f, 6);
+  const [group] = (await f.snapshot(team.room)).groups;
+  const actor = member(team, group.activePlayerId);
+  const peers = team.students.filter(s => s !== actor);
+  const count = await beforeAnswerWrite(f, async () => {
+    f.advance(51000);
+    for (const peer of peers) await f.state(peer.token);
+  });
+  const {answer} = await completeTurn(f, actor);
+  const snapshot = await f.snapshot(team.room);
+  assert.equal(count(), 1);
+  assert.equal(answer.state.room.revision, snapshot.room.revision);
+  assert.equal(snapshot.groups[0].turnIndex, 1);
+  assert.equal(snapshot.summary.answered, 1);
+  for (const peer of peers) {
+    const player = snapshot.players.find(p => p.id === peer.state.player.id);
+    assert.equal(Date.parse(player.lastSeen) - Date.parse(peer.state.player.lastSeen), 51000);
+  }
+});
+
+for (const event of ['pause', 'next_stage', 'end', 'recovery', 'duplicate']) {
+  test('a concurrent ' + event + ' cannot be overwritten by a stale answer', async t => {
+    const f = await fixture(t), team = await cohort(f, 6);
+    const [group] = (await f.snapshot(team.room)).groups;
+    const actor = member(team, group.activePlayerId);
+    const ready = await questionState(f, actor, ok(await f.post('/api/student/roll',{diceCount:1},{token:actor.token})).state);
+    const body = {turnId:ready.pending.id, questionRevision:ready.pending.questionRevision, optionIndex:f.bank.find(q=>q.id===ready.pending.question.id).correct_index};
+    const send = () => f.post('/api/student/answer', body, {token:actor.token});
+    await beforeAnswerWrite(f, async () => {
+      if (event === 'duplicate') ok(await send());
+      else if (event === 'recovery') {
+        const code = await f.recovery(team.room, actor.state.player.id);
+        await f.join(team.room, actor.state.player.seat, {recoveryCode:code.recoveryCode});
+      } else ok(await f.action(team.room, event, {force:true}));
+    });
+    const result = await send();
+    if (event === 'duplicate') assert.equal(ok(result).replayed, true);
+    else denied(result, [event === 'recovery' ? 401 : 409]);
+    const saved = await storedState(f, team.room);
+    assert.equal(saved.players.flatMap(p => p.history).length, Number(event === 'duplicate'));
+    assert.equal(saved.groups[0].turnIndex, Number(event === 'duplicate'));
+  });
+}

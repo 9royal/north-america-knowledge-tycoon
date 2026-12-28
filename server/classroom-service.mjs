@@ -142,14 +142,37 @@ async function studentRoom(db, id, seatId, answering = false) {
       if (turn?.questionRevision && snapshot) room.data.questionSnapshots[turn.questionRevision] = JSON.parse(snapshot);
     }
   }
-  room[projection] = true;
+  room[projection] = { groupRevision: room.data.groups.find(g => g.id === room.data.players[index]?.groupId)?.revision };
   return room;
 }
 async function commitStudent(db, room, player, now, answer) {
   const index = room.data.players.indexOf(player);
   const groupIndex = room.data.groups.findIndex(group => group.id === player.groupId);
   if (index < 0 || (answer && (groupIndex < 0 || !Array.isArray(player.history)))) throw Error('Invalid student patch');
-  // Resolve indexes against the same revision and check the seat again in SQL.
+  // An answer only touches the actor and this group. Another seat updating
+  // lastSeen (or another group playing) must not force a new read + write.
+  // Keep the original actor JSON from the SELECT, including recovery state.
+  // Every change to an active group's board advances its group revision.
+  // A changed actor, paused/ended room, new stage or competing answer fails
+  // the condition and goes through the normal re-read and authorization.
+  if (answer && room[projection] && room.actor) {
+    const group = room.data.groups[groupIndex];
+    const seatPath = '$.players[' + index + ']';
+    const groupPath = '$.groups[' + groupIndex + ']';
+    const saved = await db.prepare(`UPDATE classroom_rooms
+        SET state_json = json_set(state_json, ?1, json(?2), ?3, json(?4)),
+            revision = revision + 1, updated_at = max(updated_at, ?5)
+        WHERE id = ?6 AND status = 'active' AND stage = ?7
+          AND json_extract(state_json, ?1) = ?8
+          AND json_extract(state_json, ?3 || '.id') = ?9
+          AND json_extract(state_json, ?3 || '.revision') = ?10
+        RETURNING revision, updated_at`)
+      .bind(seatPath, JSON.stringify(player), groupPath, JSON.stringify(group),
+        now, room.id, room.stage, room.actor, group.id, room[projection].groupRevision).first();
+    if (!saved) return false;
+    room.revision = saved.revision; room.updated_at = saved.updated_at; return true;
+  }
+  // Heartbeats and legacy unprojected rows keep the full revision guard.
   const playerPath = '$.players[' + index + ']';
   const fields = answer ? '?, json(?), ?, json(?)' : '?, ?';
   const values = answer
@@ -571,7 +594,13 @@ async function studentRequest(request, env, action, body, ctx, bank, knownView =
     // heartbeat write before the incoming seat can act. The next roll or
     // regular refresh records presence, still inside the 90s online window.
     const elapsed = ctx.now() - player.lastSeen;
-    if (wake !== 'signal' && elapsed >= (wake === 'timeout' ? 45000 : 30000)) {
+    const group = room.data.groups.find(item => item.id === player.groupId);
+    // A watch may expire during the commit. Treat the authoritative transition
+    // exactly like a signal, without a heartbeat on the critical path.
+    const incoming = wake === 'timeout' && room.status === 'active' && group &&
+      activePlayerId(group) === player.id && knownView !== `${room.stage}:active:${group.id}:${group.revision}`;
+    const heartbeatMs = wake === 'timeout' ? 45000 + (player.seat % 6) * 3000 : 30000;
+    if (wake !== 'signal' && !incoming && elapsed >= heartbeatMs) {
       player.lastSeen = ctx.now();
       if (!await commitStudent(env.DB, room, player, ctx.now(), false)) {
         room = await studentRoom(env.DB, parts.roomId, parts.playerId);

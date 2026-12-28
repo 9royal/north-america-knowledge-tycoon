@@ -14,3 +14,20 @@ test('old or missing hints stay bounded, an unavailable cache falls back and can
   assert.equal(await waitForTurn({}, 'test', 1, true), 'unavailable');
   await publishTurn({}, 'test', 11);
 });
+
+test('a second-in-line seat gets faster late probes without shortening the DB fallback window', async () => {
+  for (const next of [false, true]) {
+    let elapsed = 0, calls = 0;
+    const sleep = async ms => { elapsed += ms; };
+    const cache = {match:async () => { calls++; }};
+    assert.equal(await waitForTurn(cache, 'test', 1, next, null, sleep), 'timeout');
+    assert.ok(calls <= 37);
+    assert.ok(elapsed >= (next ? 2496 : 6552));
+    if (!next) {
+      elapsed = 0;
+      cache.match = async () => elapsed >= 5250 ? new Response('2') : undefined;
+      assert.equal(await waitForTurn(cache, 'test', 1, false, null, sleep), 'signal');
+      assert.ok(elapsed - 5250 <= 98);
+    }
+  }
+});

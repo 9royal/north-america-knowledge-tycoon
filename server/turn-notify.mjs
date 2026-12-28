@@ -11,14 +11,18 @@ export async function publishTurn(cache, key, revision) {
 export async function waitForTurn(cache, key, revision, next, signal, sleep = ms => new Promise(resolve => setTimeout(resolve, ms))) {
   // Leave headroom for settings, authorization, heartbeat CAS and conflicts.
   // No DB call in this loop. A miss (including another PoP) always times out.
-  const limit = next ? 33 : 37, interval = next ? 78 : 182;
+  // A seat originally two or more turns away can become next while this
+  // request is still open. Spend more of the same 37 probes late in that
+  // wait. Total sleep is unchanged for observers (6552ms) and at least
+  // the old 2496ms for the next seat. No extra timeout-driven DB reads.
+  const limit = 37;
   const deadline = Date.now() + (next ? 2700 : 6700);
   try {
     for (let i = 0; i < limit && Date.now() < deadline; i++) {
       if (signal?.aborted) return 'cancelled';
       const hint = await cache.match(key);
       if (hint && Number(await hint.text()) > revision) return 'signal';
-      if (i + 1 < limit) await sleep(interval);
+      if (i + 1 < limit) await sleep(next ? 70 : i < 12 ? 350 : 98);
     }
     return 'timeout';
   } catch { return 'unavailable'; }

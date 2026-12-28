@@ -596,3 +596,22 @@ test('walking views match the projected left and right edges, including reverse 
   assert.equal(view(coords[8],coords[24]),1);
   assert.equal(view(coords[24],coords[8]),3);
 });
+
+test('feedback sync reuses the roster until the next authoritative game state', () => {
+  const first = state();
+  const h = attachOnline(vehicleHarness(), first);
+  h.context.sync();
+  const item = h.$('teamMembers').children[0];
+  assert.ok(item);
+  h.$('overlay').hidden = false;
+  h.context.sync();
+  assert.equal(h.$('teamMembers').children[0], item);
+  const next = state();
+  next.group.activePlayerId = next.group.members[1].id;
+  next.group.members[0].coins = 73;
+  h.context.remote = next;
+  h.ui.applyOnline(next);
+  h.context.sync();
+  assert.notEqual(h.$('teamMembers').children[0], item);
+  assert.match(h.$('teamMembers').children[0].children.find(node => node.tagName === 'small').textContent, /73 幣/);
+});
