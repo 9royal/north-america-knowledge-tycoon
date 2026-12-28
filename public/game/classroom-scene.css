@@ -4,11 +4,19 @@
 .sceneGround, .sceneSeason, .sceneNight { position: absolute; inset: 0; }
 .sceneSeason { background: #ffe7a0; opacity: .07; transition: background-color 1.8s, opacity 1.8s; }
 .sceneNight { background: #14204d; opacity: 0; transition: opacity 1.8s ease; }
-[data-season="1"] .sceneSeason { background: #ffeca3; opacity: .16; }
-[data-season="2"] .sceneSeason { background: #d26a34; opacity: .24; }
+[data-season="1"] .sceneSeason { background: #20cbb8; opacity: .08; }
+[data-season="2"] .sceneSeason { background: #ff963c; opacity: .14; }
 [data-season="3"] .sceneSeason { background: #dcefff; opacity: .28; }
 [data-light="night"] .sceneNight { opacity: .40; }
 .sceneIsland { position: absolute; left: 17.96875%; top: 14.4468%; width: 64.0625%; height: 64.4398%; }
+.sceneFoliage {
+  position:absolute; inset:0; opacity:0; -webkit-mask-size:100% 100%; mask-size:100% 100%;
+  transition:background-color 1.8s ease,opacity 1.8s ease;
+}
+[data-season="0"] .sceneFoliage { background-color:#b0ed60; opacity:.23; }
+[data-season="1"] .sceneFoliage { background-color:#04773b; opacity:.42; }
+[data-season="2"] .sceneFoliage { background-color:#e96012; opacity:.68; }
+[data-season="3"] .sceneFoliage { background-color:#e7f6ff; opacity:.77; }
 .sceneSnow, .sceneWindows { position: absolute; inset: 0; opacity: 0; transition: opacity 1.8s; }
 .sceneSnow { clip-path: polygon(18% 33%, 28% 23%, 36% 26%, 49% 10%, 52% 4%, 61% 10%, 68% 15%, 66% 25%, 54% 27%, 44% 34%, 37% 28%, 29% 38%); background: #eef8ff; }
 [data-season="3"] .sceneSnow { opacity: .30; }
@@ -16,6 +24,10 @@
 [data-light="night"] .sceneWindows { opacity: .94; z-index: 1; }
 .sceneEnabled .sceneControls { position: absolute; z-index: 2; left: 1%; bottom: 1.5%; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .sceneRound, .sceneMotion { padding: 5px 7px; border-radius: 7px; color: #fff5d7; background: #173f55; font: 700 clamp(10px, 1.2vw, 14px)/1.2 system-ui, sans-serif; }
+.sceneRound { border-left:4px solid #b7ed74; }
+.sceneRound[data-season="1"] { border-color:#36dba3; }
+.sceneRound[data-season="2"] { border-color:#ffa342; }
+.sceneRound[data-season="3"] { border-color:#d7f7ff; }
 .sceneMotion { border: 1px solid #d1eaea; }
 .sceneMotion:focus-visible { outline: 2px solid white; }
 .scenePatch { position:absolute; overflow:hidden;
@@ -83,5 +95,5 @@
 [data-motion="simple"] :is(.scenePatch,.sceneCurrent,.sceneRipple) { display:none; }
 [data-hidden-document="true"] * { animation-play-state:paused!important; }
 @media (prefers-reduced-motion:reduce) {
-  .sceneSeason,.sceneNight,.sceneSnow,.sceneWindows { transition:none; }
+  .sceneSeason,.sceneNight,.sceneSnow,.sceneWindows,.sceneFoliage { transition:none; }
 }

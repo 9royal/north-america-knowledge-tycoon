@@ -500,6 +500,25 @@
   // never inherit an earlier frame, position or sound.
   let journey = null, localLapNote = '';
   let pawnShake = null;
+  // One original three-quarter view per vehicle. Reflect only the artwork
+  // about its ground anchor. Keep labels, shadow and all other pawns upright.
+  const arrivals = new Map();
+  let arrivalSession;
+  function parkedFacing(id, index) {
+    const last = arrivals.get(id);
+    if (arrivalSession === session && last?.tile === index) return last.facing;
+    return window.NAVehicleMotion.tileHeading(coords, index).facing;
+  }
+  function drawBearing(ctx, px, py, height, angle) {
+    ctx.save();
+    ctx.translate(px, py + 2);
+    ctx.rotate(angle);
+    const tip = height * .43;
+    ctx.beginPath(); ctx.moveTo(tip + 9, 0); ctx.lineTo(tip - 6, -7);
+    ctx.lineTo(tip - 3, 0); ctx.lineTo(tip - 6, 7); ctx.closePath();
+    ctx.lineJoin = 'round'; ctx.strokeStyle = '#173f55'; ctx.lineWidth = 3;
+    ctx.fillStyle = '#ffe580'; ctx.stroke(); ctx.fill(); ctx.restore();
+  }
   async function travel(steps, stamp, segment = 'roll') {
     if (session !== stamp || !isClass()) return false;
     const start = pos;
@@ -511,8 +530,9 @@
     const trip = pending ? onlineState.room.id + ':' + pending.id : 'local:' + stamp + ':' + round;
     const key = 'drive:' + trip + ':' + segment;
     const audible = !onlineState || (pending?.playerId === onlineState.player.id && onlineState.room.status === 'active');
+    const ride = { stamp, endpoint: start, blend: 1, lean: 0 };
+    route.sample(0, ride);
     if (route.durationMs && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const ride = { stamp, endpoint: start, blend: 1, lean: 0 };
       journey = ride;
       if (audible) globalThis.NASound?.play('vehicle', { vehicle, key, durationMs: route.durationMs });
       const arrived = await new Promise(resolve => {
@@ -521,7 +541,7 @@
           if (session !== stamp || journey !== ride || !isClass()) { resolve(false); return; }
           const t = Math.min(1, Math.max(0, (now - began) / route.durationMs));
           if (t === 1) { resolve(true); return; }
-          const frame = route.sample(t);
+          const frame = route.sample(t, ride);
           pos = (start + Math.sign(steps) * frame.passed + coords.length) % coords.length;
           ride.lean = frame.lean;
           ride.endpoint = t < 0.5 ? start : route.endIndex;
@@ -540,6 +560,11 @@
       }
     }
     pos = route.endIndex;
+    if (steps) {
+      route.sample(1, ride);
+      if (arrivalSession !== stamp) { arrivals.clear(); arrivalSession = stamp; }
+      arrivals.set(focusedPlayerId, { tile: pos, facing: ride.facing });
+    }
     if (!onlineState && progress) {
       if (segment === 'roll') localLapNote = '';
       const before = progress.coins;
@@ -598,6 +623,8 @@
       const [px, py] = project(x, y, 10);
       const piece = { id: player.id, seat: player.seat, label: String(player.seat).padStart(2, '0'),
         character: player.character, vehicle: player.vehicle || 'scooter', px, py,
+        facing: moving && ride ? ride.facing : parkedFacing(player.id, moving ? pos : player.pos),
+        angle: moving && ride ? ride.angle : null,
         lean: moving && ride ? ride.lean : 0, color: playerColor(player.seat, player.id, state),
         active: state.room.status !== 'lobby' && player.id === state.group?.activePlayerId,
         self: player.id === state.player.id };
@@ -621,7 +648,7 @@
     }
     return pieces.sort((a, b) => a.py - b.py || a.px - b.px);
   }
-  function drawVehicleArtwork(ctx, ch, vehicle, px, py, lean, height, shadow = true) {
+  function drawVehicleArtwork(ctx, ch, vehicle, px, py, lean, height, shadow = true, facing = 1) {
     const key = artKey(ch, vehicle), im = artwork[key], meta = VEHICLE_ART[key];
     if (!im?.complete || !im.naturalWidth) return false;
     const width = height * im.naturalWidth / im.naturalHeight;
@@ -631,6 +658,7 @@
       ctx.beginPath(); ctx.ellipse(px, py + 2, Math.min(38, width * .36), 9, 0, 0, Math.PI * 2); ctx.fill();
     }
     ctx.translate(px, py);
+    if (facing < 0) ctx.scale(-1, 1);
     if (lean) ctx.rotate(lean);
     ctx.drawImage(im, -width * meta.anchor[0], -height * meta.anchor[1], width, height);
     ctx.restore(); return true;
@@ -655,8 +683,9 @@
         ctx.lineWidth = piece.active ? 4 : piece.self ? 3 : 1.5;
         ctx.beginPath(); ctx.ellipse(piece.px, piece.py + 2, piece.height * .26, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         const artX = piece.px + (pawnShake?.id === piece.id ? pawnShake.offset : 0);
-        if (!drawVehicleArtwork(ctx, piece.character, piece.vehicle, artX, piece.py, piece.lean, piece.height, false)) {
-          const im = imgs[piece.character]?.[1];
+        if (piece.angle != null) drawBearing(ctx, artX, piece.py, piece.height, piece.angle);
+        if (!drawVehicleArtwork(ctx, piece.character, piece.vehicle, artX, piece.py, piece.lean, piece.height, false, piece.facing)) {
+          const im = imgs[piece.character]?.[piece.facing < 0 ? 2 : 0];
           if (im?.complete && im.naturalWidth) {
             const height = piece.height * .7, width = height * im.naturalWidth / im.naturalHeight;
             ctx.drawImage(im, artX - width / 2, piece.py - height, width, height);
@@ -679,8 +708,10 @@
       if (!isClass() || !progress) return false;
       if (!onlineState) globalThis.NAPropertyUI?.drawProperties(ctx, P, coords, localProperties());
       const height = progress.vehicle === 'scooter' ? 103 : 100;
-      const lean = journey?.stamp === session ? journey.lean : 0;
-      return drawVehicleArtwork(ctx, ch, progress.vehicle, px, py, lean, height);
+      const ride = journey?.stamp === session ? journey : null;
+      const facing = ride?.facing ?? parkedFacing(focusedPlayerId, pos);
+      if (ride) drawBearing(ctx, px, py, height, ride.angle);
+      return drawVehicleArtwork(ctx, ch, progress.vehicle, px, py, ride?.lean || 0, height, true, facing);
     }
   });
   window.NAVehicleControls = Object.freeze({

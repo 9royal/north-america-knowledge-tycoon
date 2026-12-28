@@ -942,3 +942,29 @@ for (const title of ['幸運通行','神祕寶箱']) {
     }
   });
 }
+
+test('authoritative 4–6 seat calendar switches day/night every two rounds, seasons every four, and loops on round 17', async t => {
+  const {runInNewContext} = await import('node:vm');
+  const source = await readFile(new URL('../public/game/classroom-scene.js', import.meta.url), 'utf8');
+  const code = source.slice(source.indexOf('  function setRound('), source.indexOf('  function prepareFoliage('));
+  const label = {dataset:{}}, layer = {dataset:{}};
+  const setRound = runInNewContext(code+'\nsetRound', {label,layer,seasons:['春','夏','秋','冬']});
+  const names = ['春季白天','春季夜晚','夏季白天','夏季夜晚','秋季白天','秋季夜晚','冬季白天','冬季夜晚'];
+  for (const count of [4,5,6]) {
+    const f = await fixture(t, { edition:158, count });
+    for (let round=1; round<=17; round++) {
+      for (const member of [0,count-1]) {
+        await f.edit(data=>{ data.groups[0].turnIndex=(round-1)*count+member; });
+        const a = await f.state(f.students[member]);
+        assert.equal(a.group.sceneRound,round);
+        setRound(a.group.sceneRound);
+        assert.equal(label.textContent,'第 '+round+' 輪 · '+names[Math.floor((round-1)/2)%8]);
+        assert.equal(layer.dataset.season,String(Math.floor((round-1)/4)%4));
+        assert.equal(layer.dataset.light,(round-1)%4<2?'day':'night');
+      }
+    }
+  }
+  setRound(null);
+  assert.equal(label.hidden,true);
+  assert.equal(layer.dataset.season,undefined);
+});

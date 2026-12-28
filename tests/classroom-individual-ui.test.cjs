@@ -568,3 +568,31 @@ test('v158 draws the same owner color and seat label for land, a cabin and an ex
   assert.deepEqual(labels.map(item => item.label), ['15 號', '04 號', '08 號']);
   assert.ok(labels.every(({ x, y }) => x > 0 && x < 1280 && y > 0 && y < 720));
 });
+
+test('mirror only a left-bound pawn about its ground contact and keep seat labels upright', () => {
+  const h = vehicleHarness(), s = state();
+  s.group.members[0].pos=3; s.group.members[1].pos=19;
+  h.ui.applyOnline(s);
+  let scale=1;
+  const stack=[],images=[],labels=[];
+  const ctx=new Proxy({
+    save(){stack.push(scale);}, restore(){scale=stack.pop();},
+    scale(x,y){assert.equal(y,1);scale*=x;},
+    drawImage(img){images.push([img.key,scale]);}, fillText(label){labels.push([label,scale]);}
+  }, {get:(o,k)=>o[k]||(()=>{})});
+  h.context.window.NAVehicleUI.drawPlayers(ctx,project,coords,{x:.5,y:5.5});
+  assert.deepEqual(images.map(a=>a[1]).sort(),[-1,1]);
+  assert.deepEqual(labels.map(a=>a[1]),[1,1]);
+  assert.equal(scale,1);
+});
+
+test('walking views match the projected left and right edges, including reverse and direct flights', () => {
+  const view=vm.runInNewContext(section(legacySource,'function walkingView(', 'async function moveSteps(')+'\nwalkingView',{P:project});
+  for (let i=0;i<32;i++) {
+    const a=coords[i],b=coords[(i+1)%32];
+    assert.equal(view(a,b),i<16?0:2);
+    assert.equal(view(b,a),i<16?2:0);
+  }
+  assert.equal(view(coords[8],coords[24]),1);
+  assert.equal(view(coords[24],coords[8]),3);
+});

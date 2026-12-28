@@ -13,6 +13,7 @@ const graph=[
   ['cards','server/classroom-cards.mjs'],
   ['recess','server/recess-service.mjs'],
   ['legacyBank','server/question-bank-v0.10.json'],
+  ['notify','server/turn-notify.mjs'],
   ['classroom','server/classroom-service.mjs'],
   ['bank','server/question-bank.json'],
   ['google','server/google-identity.mjs'],
@@ -42,7 +43,7 @@ for(const [id,path] of graph){
   compiled.push('const __na_module_'+id+' = (()=>{\n'+imports.join('\n')+'\n'+code+'\nreturn { '+exported.join(', ')+' };\n})();');
 }
 const worker='// Generated from source by scripts/build-pages.mjs; no secrets.\n'+compiled.join('\n')+
-  '\nexport default { async fetch(request,env){const path=new URL(request.url).pathname;return path.startsWith("/api/")?__na_module_entry.onRequest({request,env}):env.ASSETS.fetch(request); } };\n';
+  '\nexport default { async fetch(request,env,ctx){const path=new URL(request.url).pathname;return path.startsWith("/api/")?__na_module_entry.onRequest({request,env,waitUntil:p=>ctx.waitUntil(p)}):env.ASSETS.fetch(request); } };\n';
 const out=resolve(ROOT,'dist-pages');
 await rm(out,{recursive:true,force:true});
 await mkdir(out,{recursive:true});

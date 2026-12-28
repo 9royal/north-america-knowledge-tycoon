@@ -99,3 +99,20 @@ test('each vehicle has a distinct pace and tile progress is independent of frame
   assert.deepEqual({ ...route.sample(-1) }, center(30));
   assert.deepEqual({ ...route.sample(1.2) }, center(16, 18));
 });
+
+test('each vehicle faces the projected tangent on every edge, bend and reverse crossing', () => {
+  for (const vehicle of vehicles) for (let start=0; start<32; start++) {
+    for (const steps of [-18,-2,-1,1,2,18]) {
+      const route = createRoute(coords, start, steps, vehicle);
+      const pose = {};
+      for (let i=0; i<=60; i++) {
+        const t = i/60;
+        route.sample(t,pose);
+        const a = route.sample(Math.max(0,t-.0001)), b = route.sample(Math.min(1,t+.0001));
+        const x = (b.x-a.x-b.y+a.y)*59, y = (b.x-a.x+b.y-a.y)*32;
+        if (Math.abs(x)>1e-10) assert.equal(pose.facing,Math.sign(x));
+        assert.ok(x*Math.cos(pose.angle) + y*Math.sin(pose.angle) > 0);
+      }
+    }
+  }
+});

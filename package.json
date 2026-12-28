@@ -1,6 +1,6 @@
 {
   "name": "north-america-knowledge-tycoon",
-  "version": "0.15.8",
+  "version": "0.15.9",
   "private": true,
   "engines": {
     "node": ">=22.13.0"

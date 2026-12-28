@@ -17,7 +17,7 @@ function harness() {
     player: { id: 'next' }, pending: { status: 'question' },
   };
   const context = {
-    remote: state, credential: {}, connected: true, mutation: false, polling: false, pollTimer: null, pollFailures: 0,
+    AbortController, remote: state, credential: {}, connected: true, mutation: false, polling: false, pollTimer: null, pollFailures: 0,
     connectionError: '', paths: [], refreshes: 0, snapshots: 0, response: { ok: true, unchanged: true },
     get delays() { return [...timers.values()].map(timer => timer.delay); },
     setTimeout(callback, delay) { timers.set(++timerId, { callback, delay }); return timerId; },
@@ -75,4 +75,34 @@ test('only the expected successor uses the fast answer polling cadence and hidde
   await events.get('visibilitychange')();
   assert.equal(context.paths.length, 1);
   assert.equal(context.delays.length, 1);
+});
+
+test('only one wait is in flight, hiding cancels it, and a late response cannot replace a resumed board', async () => {
+  const {context, events} = harness();
+  context.remote.watch = 'test-ticket';
+  let finish, signal;
+  context.api = (path, options) => new Promise(resolve => {
+    assert.equal(options.watch, 'test-ticket');
+    signal = options.controller.signal;
+    finish = resolve;
+  });
+  const pending = context.refreshState({background:true});
+  assert.equal(context.polling, true);
+  context.document.hidden = true;
+  events.get('visibilitychange')();
+  assert.equal(signal.aborted, true);
+  assert.equal(context.polling, false);
+  assert.equal(context.delays.length, 0);
+  context.document.hidden = false;
+  context.api = async () => ({ ok:true, state:context.remote });
+  await events.get('visibilitychange')();
+  finish({ok:true, state:{room:{status:'ended'}}});
+  await pending;
+  assert.equal(context.remote.room.status, 'active');
+  assert.equal(context.snapshots, 1);
+  assert.equal(context.delays.length, 1);
+  assert.ok(context.delays[0] >= 25 && context.delays[0] < 65);
+  context.api = async () => ({ok:true,unchanged:true,watchOff:true});
+  await context.refreshState({background:true});
+  assert.ok(context.delays[0] >= 700);
 });

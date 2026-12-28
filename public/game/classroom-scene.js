@@ -10,6 +10,7 @@
   const layer = make('div', 'classroomScenery');
   const ground = make('canvas', 'sceneGround');
   const island = make('div', 'sceneIsland');
+  const foliage = make('div', 'sceneFoliage');
   const controls = make('div', 'sceneControls');
   const label = make('span', 'sceneRound');
   const toggle = make('button', 'sceneMotion');
@@ -89,6 +90,7 @@
       Object.assign(ripple.style,{left:x+'%',top:y+'%',width:w+'%',height:h+'%',animationDelay:-delay+'s'});
       island.append(ripple);
     }
+    island.prepend(foliage);
     island.append(make('div','sceneSnow'),make('div','sceneWindows'));
     layer.append(island,make('div','sceneSeason'),make('div','sceneNight'));
     board.before(layer);
@@ -126,10 +128,33 @@
     layer.dataset.season=String(season);
     layer.dataset.light=night?'night':'day';
     label.hidden=false;
-    const caption='第 '+round+' 輪 · '+seasons[season]+(night?'夜':'日');
+    label.dataset.season=String(season);
+    const caption='第 '+round+' 輪 · '+seasons[season]+'季'+(night?'夜晚':'白天');
     if (label.textContent!==caption) label.textContent=caption;
   }
 
+  // One small, static alpha mask from the original island, never from the
+  // player canvas. Preserve water, buildings, animals and the board lettering.
+  function prepareFoliage(image) {
+    if (!image?.naturalWidth || foliage.style.maskImage || foliage.style.webkitMaskImage) return;
+    try {
+      const mask = make('canvas', '');
+      mask.width = 600; mask.height = 340;
+      const ctx = mask.getContext('2d', {willReadFrequently:true});
+      ctx.drawImage(image, 0, 0, mask.width, mask.height);
+      const pixels = ctx.getImageData(0, 0, mask.width, mask.height);
+      const data = pixels.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const green = Math.min((data[i+1] - data[i] + 9) / 35, (data[i+1] - data[i+2] - 8) / 54);
+        data[i+3] *= Math.max(0, Math.min(1, green));
+        data[i] = data[i+1] = data[i+2] = 255;
+      }
+      ctx.putImageData(pixels, 0, 0);
+      const url = 'url(' + mask.toDataURL() + ')';
+      foliage.style.webkitMaskImage = foliage.style.maskImage = url;
+      foliage.hidden = false;
+    } catch { /* The original seasonal lighting still works without pixel access. */ }
+  }
   function drawGround(source,dirty) {
     if (dirty || source!==cachedGround) {
       const ctx=ground.getContext('2d');
@@ -139,7 +164,12 @@
     }
     return true;
   }
+  foliage.hidden = true;
   buildScenery();
+  const terrainImage = typeof land === 'undefined' ? null : land[0];
+  const prepare = () => prepareFoliage(terrainImage);
+  if (terrainImage?.complete) prepare();
+  else terrainImage?.addEventListener('load', prepare, {once:true});
   globalThis.NAClassroomScene=Object.freeze({setRound,drawGround});
   // The legacy game can have finished drawing before this module loaded.
   if (typeof render==='function' && !busy) render();

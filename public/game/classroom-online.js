@@ -53,7 +53,7 @@
   $('regCharacters').insertAdjacentHTML('afterend', '<div id="regAbility" hidden aria-live="polite"></div>');
   $('modeClass').querySelector('small').textContent = '每題換人・個人賺幣換車';
   $('finishClass').textContent = '離開場次';
-  document.querySelector('footer>span').textContent = 'v0.15.8 · 北美知識大亨｜閱讀、擲骰，出發探索。';
+  document.querySelector('footer>span').textContent = 'v0.15.9 · 北美知識大亨｜閱讀、擲骰，出發探索。';
   $('gameTeacher').textContent = $('regTeacher').textContent = '教師專區';
 
   function readSaved(code, seat) {
@@ -128,10 +128,11 @@
   }
   $('resumeClassroom').onclick = () => resumeClassroom(recentCredential(normalizeCode($('roomCode').value)));
   async function api(path, options = {}) {
-    const controller = new AbortController();
+    const controller = options.controller || new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     const headers = { Accept: 'application/json', 'X-NA-Classroom-Version': '15' };
     const token = options.token === undefined ? credential?.token : options.token;
+    if (options.watch) headers['X-NA-Watch'] = options.watch;
     if (token) headers.Authorization = 'Bearer ' + token;
     if (options.body) headers['Content-Type'] = 'application/json';
     try {
@@ -140,6 +141,8 @@
       const type = response.headers.get('content-type') || '';
       if (!type.includes('application/json')) throw Object.assign(new Error('目前無法取得場次資料，請重新連線。'), { code: 'not_json' });
       const result = await response.json();
+      // A previous server version may ignore watch headers. Never tight-loop.
+      if (options.watch && result.unchanged && !['signal','timeout'].includes(response.headers.get('X-NA-Wake'))) result.watchOff = true;
       if (!response.ok || !result.ok) throw Object.assign(new Error(result.error?.message || '操作未完成，請再試一次。'), { code: result.error?.code, status: response.status });
       return result;
     } catch (error) {
@@ -347,6 +350,10 @@
     return delay * roomScale;
   }
 
+  let watchController = null;
+  function cancelWatch() {
+    if (watchController) { watchController.abort(); watchController = null; polling = false; }
+  }
   function stopPolling() {
     clearTimeout(pollTimer);
     pollTimer = null;
@@ -355,17 +362,23 @@
   function schedulePoll() {
     stopPolling();
     if (!active() || document.hidden || pollFailures === Infinity) return;
-    pollTimer = setTimeout(() => refreshState({ background: true }), pollDelay(remote, pollFailures));
+    pollTimer = setTimeout(() => refreshState({ background: true }), remote.watch && !pollFailures && !mutation
+      ? 25 + Math.random() * 40 : pollDelay(remote, pollFailures));
   }
 
   async function refreshState({ background = false, scheduleOnly = false } = {}) {
+    if (!background && !scheduleOnly) cancelWatch();
     if (!active() || polling) return;
     if (mutation || scheduleOnly || (background && document.hidden)) { schedulePoll(); return; }
     const path = '/api/student/state' + (background ? '?view=' + encodeURIComponent(currentView(remote)) : '');
     stopPolling();
     polling = true;
     const current = credential;
-    const { result, error } = await api(path).then(result => ({ result }), error => ({ error }));
+    const watch = background && !pollFailures && remote.watch;
+    const controller = watch ? (watchController = new AbortController()) : null;
+    const { result, error } = await api(path, { watch, controller }).then(result => ({ result }), error => ({ error }));
+    if (controller && controller !== watchController) return;
+    watchController = null;
     polling = false;
     try {
       if (credential !== current || mutation) return;
@@ -380,6 +393,7 @@
       }
       pollFailures = 0;
       if (result.unchanged) {
+        if (result.watchOff) delete remote.watch;
         const statusChanged = !connected;
         connected = true;
         connectionError = '';
@@ -387,7 +401,7 @@
       } else applyState(result.state);
     } finally { schedulePoll(); }
   }
-  document.addEventListener('visibilitychange', () => document.hidden ? stopPolling() : refreshState({ background: true }));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelWatch(); stopPolling(); } else return refreshState(); });
   window.addEventListener('online', () => refreshState());
   window.addEventListener('offline', () => { if (active()) { connected = false; sync(); } });
 
@@ -1074,7 +1088,7 @@
     tollInProgress = ''; globalThis.NABoardToll?.clear();
     globalThis.NAClassroomScene?.setRound(null);
     globalThis.NASound?.stopAll(); globalThis.NAFeedback?.clearResults();
-    session++; stopPolling();
+    session++; cancelWatch(); stopPolling();
     const ended = remote.room.status === 'ended';
     if (ended) {
       try {

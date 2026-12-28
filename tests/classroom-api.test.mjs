@@ -100,7 +100,7 @@ async function fixture(t, { bank = BANK } = {}) {
   }
 
   return {
-    DB, api, post, room, join, state, snapshot, action, recovery,
+    env, DB, api, post, room, join, state, snapshot, action, recovery,
     get bank() { return bank; },
     setBank(value) { bank = value; },
     advance(ms) { clock += ms; },
@@ -1191,3 +1191,73 @@ function parseCSV(source) {
   if (cell || row.length) { row.push(cell); rows.push([...row]); }
   return rows;
 }
+
+test('edge hint only wakes the incoming seat after commit and cannot grant a turn or replay an answer', async t => {
+  const f = await fixture(t), hints = new Map(), tasks = [];
+  f.env.turnCache = {
+    async put(k, v) { hints.set(k, await v.text()); },
+    async match(k) { return hints.has(k) ? new Response(hints.get(k)) : undefined; },
+  };
+  f.env.waitUntil = p => tasks.push(p);
+  const team = await cohort(f, 4);
+  const [group] = (await f.snapshot(team.room)).groups;
+  const actor = member(team, group.activePlayerId), incoming = member(team, group.memberIds[1]);
+  const before = await f.state(incoming.token);
+  assert.ok(before.watch);
+  assert.equal((await f.state(actor.token)).watch, undefined);
+  const watch = () => f.api('/api/student/state?view=' + [before.room.stage,'active',group.id,group.revision].join(':'),
+    { token: incoming.token, headers: { 'X-NA-Watch': before.watch } });
+  f.advance(46000);
+  const waiting = watch();
+  const {ready,optionIndex} = await completeTurn(f, actor);
+  await Promise.all(tasks);
+  const reply = await waiting;
+  assert.equal(reply.response.headers.get('X-NA-Wake'), 'signal');
+  assert.equal(ok(reply).state.group.activePlayerId, incoming.state.player.id);
+  assert.equal(hints.size, 1);
+  assert.equal(ok(reply).state.room.revision, (await f.snapshot(team.room)).room.revision);
+  assert.equal(ok(reply).state.player.lastSeen, before.player.lastSeen);
+  const [[key,value]] = hints;
+  assert.match(value, /^\d+$/);
+  assert.ok(!key.includes(incoming.token) && !key.includes(group.memberIds[1]));
+  ok(await f.post('/api/student/answer', {turnId: ready.pending.id, questionRevision: ready.pending.questionRevision, optionIndex}, {token:actor.token}));
+  assert.equal(tasks.length, 1);
+  const recovery = await f.recovery(team.room, incoming.state.player.id);
+  await f.join(team.room, incoming.state.player.seat, {recoveryCode: recovery.recoveryCode});
+  denied(await watch(), [401], 'invalid_student_token');
+});
+
+test('projected state and answer patches preserve archives, inactive teams, retries and all other seats', async t => {
+  const f = await fixture(t);
+  const team = await cohort(f, 15, { groupCount: 3 });
+  const groups = (await f.snapshot(team.room)).groups;
+  const first = member(team, groups[0].activePlayerId);
+  const completed = await completeTurn(f, first);
+  for (let k = 0; k < 5; k++) {
+    for (const group of (await f.snapshot(team.room)).groups) await completeTurn(f, member(team, group.activePlayerId));
+  }
+  const before = await storedState(f, team.room);
+  const current = (await f.snapshot(team.room)).groups[0].activePlayerId;
+  const actor = member(team, current);
+  f.advance(51000);
+  await f.state(actor.token);
+  const heartbeat = await storedState(f, team.room);
+  before.players.find(p => p.id === current).lastSeen += 51000;
+  assert.deepEqual(heartbeat, before);
+  const ready = await questionState(f, actor, ok(await f.post('/api/student/roll', {diceCount:1}, {token:actor.token})).state);
+  const rolled = await storedState(f, team.room);
+  const q = f.bank.find(q => q.id === ready.pending.question.id);
+  ok(await f.post('/api/student/answer', {turnId:ready.pending.id,questionRevision:ready.pending.questionRevision,optionIndex:q.correct_index}, {token:actor.token}));
+  const after = await storedState(f, team.room);
+  assert.deepEqual(after.questionSnapshots, rolled.questionSnapshots);
+  assert.deepEqual(after.groups.slice(1), rolled.groups.slice(1));
+  for (const p of rolled.players) {
+    const saved = after.players.find(row => row.id === p.id);
+    if (p.id !== current) assert.deepEqual(saved, p);
+    else assert.deepEqual(saved.history.slice(0, -1), p.history);
+  }
+  const replay = ok(await f.post('/api/student/answer', {turnId:completed.ready.pending.id,questionRevision:completed.ready.pending.questionRevision,optionIndex:completed.optionIndex}, {token:first.token}));
+  assert.equal(replay.replayed, true);
+  assert.deepEqual(replay.lastAnswer, completed.answer.lastAnswer);
+  assert.deepEqual(await storedState(f, team.room), after);
+});
