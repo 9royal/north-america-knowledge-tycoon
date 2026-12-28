@@ -15,7 +15,7 @@
   const playbackListeners = new Set();
   const CHARACTER_IDS = Object.freeze(['tom', 'huck', 'zorro', 'dorothy', 'anne', 'jo']);
   const EVENT_KINDS = new Set(['roll', 'step', 'vehicle', 'correct', 'wrong', 'completionApplause',
-    'landPurchase', 'houseBuild', 'houseUpgrade', 'vehiclePurchase', 'vehicleSwitch', 'toll', 'confirm']);
+    'landPurchase', 'houseBuild', 'houseUpgrade', 'vehiclePurchase', 'vehicleSwitch', 'toll', 'negativeCard', 'confirm']);
   const clips = new Map();
   const clipAttempts = new Map();
   let schedulingKind = null;
@@ -73,7 +73,8 @@
     if (!target || typeof root.atob !== 'function' || typeof target.decodeAudioData !== 'function') return;
     const assets = root.NAGameAudioAssets;
     const entries = [['completionApplause', assets?.completionApplause],
-      ...CHARACTER_IDS.map(id => ['toll:' + id, assets?.toll?.[id]])];
+      ...CHARACTER_IDS.map(id => ['toll:' + id, assets?.toll?.[id]]),
+      ...CHARACTER_IDS.map(id => ['negativeCard:' + id, root.NACardVoiceData?.[id]])];
     for (const [id, data] of entries) {
       if (!data?.base64 || clipAttempts.get(id)?.context === target) continue;
       const attempt = { context: target };
@@ -165,6 +166,7 @@
 
   function playbackSnapshot() {
     const activeKinds = Array.from(new Set(Array.from(voices, voice => voice.announcement).filter(Boolean)));
+    if (cardSpeech) activeKinds.push('negativeCard');
     return { active: activeKinds.length > 0, activeKinds };
   }
 
@@ -182,7 +184,37 @@
     return function () { playbackListeners.delete(listener); };
   }
 
+  let cardSpeech = null;
+  function stopCardSpeech() {
+    if (!cardSpeech) return;
+    cardSpeech = null;
+    try { root.speechSynthesis.cancel(); } catch (_) {}
+    notifyPlayback();
+  }
+
+  function speakCard(id) {
+    const synth = root.speechSynthesis;
+    if (!synth || !root.SpeechSynthesisUtterance) return false;
+    const line = new root.SpeechSynthesisUtterance('Oh my God!');
+    line.lang = 'en-US';
+    const index = CHARACTER_IDS.indexOf(id);
+    const english = synth.getVoices().filter(v => v.localService && /^en[-_]/i.test(v.lang));
+    if (english.length) line.voice = english[index % english.length];
+    line.pitch = [1.2, 1.12, .88, 1.28, 1.18, 1.03][index];
+    line.rate = [1, 1.08, .94, .98, 1.06, .95][index];
+    line.onend = line.onerror = () => {
+      if (cardSpeech === line) { cardSpeech = null; notifyPlayback(); }
+    };
+    cardSpeech = line;
+    notifyPlayback();
+    synth.speak(line);
+    // Some devices never report an error when no English voice is available.
+    root.setTimeout?.(() => { if (cardSpeech === line) stopCardSpeech(); }, 4000);
+    return true;
+  }
+
   function stopAll({ preserveCharacterVoice = false } = {}) {
+    stopCardSpeech();
     Array.from(voices).forEach(function (voice) { dispose(voice, true); });
     lastPlayed.clear();
     notify(true, preserveCharacterVoice);
@@ -397,6 +429,7 @@
     if (!EVENT_KINDS.has(kind)) return false;
     const opts = options && typeof options === 'object' ? options : {};
     if (['vehicle', 'vehiclePurchase', 'vehicleSwitch'].includes(kind) && !['scooter', 'snowmobile', 'jeep'].includes(opts.vehicle)) return false;
+    if (kind === 'negativeCard' && !characterId(opts.character)) return false;
     if (kind === 'toll' && (!characterId(opts.character) ||
         (opts.paid !== undefined && (!Number.isFinite(opts.paid) || opts.paid <= 0)))) return false;
     try {
@@ -431,6 +464,12 @@
         // cancels its startup instead of layering two engines on one another.
         vehicleSound({ vehicle: opts.vehicle, key: opts.key,
           durationMs: opts.vehicle === 'scooter' ? 380 : 560 }, now + (kind === 'vehiclePurchase' ? 0.22 : 0.09));
+      } else if (kind === 'negativeCard') {
+        stopKinds(['negativeCard']);
+        stopCardSpeech();
+        const id = characterId(opts.character);
+        const gain = root.NACardVoiceData?.[id]?.gain || 1;
+        return playEventClip('negativeCard:' + id, now, 3.2, 3.0 * gain, 'negativeCard') || speakCard(id);
       } else if (kind === 'toll') {
         stopKinds(['toll']);
         stopVehicle();

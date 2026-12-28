@@ -76,33 +76,55 @@ body.classroom.widescreenGame #summary { padding: clamp(4px,.7cqw,10px); gap: 5p
 body.classroom.widescreenGame #summaryText { font-size: clamp(10px,1.25cqw,16px); }
 body.classroom.widescreenGame #summary button { font-size: clamp(11px,1.35cqw,16px); min-height: clamp(26px,3.5cqw,44px); padding: 4px; }
 body.classroom.widescreenGame #saveStatus { font-size: clamp(10px,1.2cqw,14px); }
-/* Ocean corner, beyond the diamond ring. The button covers the whole dice area
- * but leaves the 3D cube and roll animation visible; no extra roll endpoint. */
-body.classroom.widescreenGame #stage #diceDock {
-  position: absolute; top: 1.5%; right: 1%; width: 27%; height: 23%;
-  min-height: 0; margin: 0; padding: 0; z-index: 3;
-  border: 1px solid #d7eef0a0; border-radius: 12px;
-  background: #163f50b0; box-shadow: none; overflow: visible;
+/* The visible cube and the original native button occupy a single target.
+ * Keep the dice art independent from label updates and from the board canvas. */
+body.widescreenGame #gameShell #diceDock #roll {
+  position:absolute; inset:0; z-index:2; width:100%; height:100%;
+  min-width:0; min-height:0; margin:0; padding:0; border:0; border-radius:inherit;
+  background:transparent; box-shadow:none; color:transparent; font-size:0;
+  touch-action:manipulation; cursor:pointer; overflow:hidden;
 }
-body.classroom.widescreenGame #stage #diceDock.diceReady { border: 2px solid #ffdc86; background: #204e5ac9; box-shadow: 0 0 0 3px #fce2a533; }
+body.widescreenGame #gameShell #diceDock #roll > * { opacity:0; }
+body.widescreenGame #gameShell #diceDock #roll:disabled { cursor:default; }
+body.widescreenGame #gameShell #diceDock #roll:focus-visible { outline:3px solid white; outline-offset:-3px; }
+body.widescreenGame #diceDock :is(#dice,#classDice,#result) { pointer-events:none; }
+body.widescreenGame #diceDock.diceReady {
+  border:2px solid #ffdc86; box-shadow:0 0 0 2px #fce2a547,inset 0 0 22px #ffda7833;
+}
+body.widescreenGame #diceDock.diceReady:active { box-shadow:inset 0 0 22px #ffda7880; }
+@media (hover:hover) {
+  body.widescreenGame #diceDock.diceReady:hover { border-color:#fff4be; background-color:#286176; }
+}
+body.widescreenGame:not(.classroom) #gameShell #diceDock #dice {
+  top:48%; left:50%; right:auto; margin:-33px 0 0 -33px; transform-origin:center;
+}
+body.widescreenGame:not(.classroom) #gameShell #diceDock #result { z-index:1; }
+body.widescreenGame:not(.classroom) .gameSideRight > .controls:empty { display:none; }
+body.classroom.widescreenGame #stage #diceDock {
+  position:absolute; top:1.5%; right:1%; width:27%; height:23%;
+  min-height:48px; min-width:48px; margin:0; padding:0; z-index:3;
+  border-radius:12px; background:#163f50b0; overflow:visible;
+}
+body.classroom.widescreenGame #stage #diceDock[data-dice-count="1"] { width:14%; }
+body.classroom.widescreenGame #stage #diceDock[data-dice-count="2"] { width:21%; }
+body.classroom.widescreenGame #stage #diceDock.diceWaiting { width:27%; }
 body.classroom.widescreenGame #stage #diceDock #classDice {
-  top: 42%; left: 50%; right: auto; gap: 12px; scale: 1;
+  top: 50%; left: 50%; right: auto; width: max-content; gap: 12px; scale: 1;
   transform-origin: center; pointer-events: none;
 }
+/* A rotated 66px cube projects beyond its box. Separate the silhouettes
+ * without extending the outside dice beyond the common touch target. */
+body.classroom.widescreenGame #diceDock:not([data-dice-count="1"]) .miniDie { transform:scale(.78); }
 /* Browser-safe scaling via a container-derived zoom factor on the visual cubes. */
 body.classroom.widescreenGame #stage #diceDock #classDice { transform: translate(-50%,-50%) scale(.76); }
 @container (max-width: 810px) { body.classroom.widescreenGame #stage #diceDock #classDice { transform: translate(-50%,-50%) scale(.58); } }
 @container (max-width: 580px) { body.classroom.widescreenGame #stage #diceDock #classDice { transform: translate(-50%,-50%) scale(.42); } }
 @container (max-width: 400px) { body.classroom.widescreenGame #stage #diceDock #classDice { transform: translate(-50%,-50%) scale(.28); } }
-body.classroom.widescreenGame #gameShell #stage #diceDock #roll {
-  position: absolute; inset: 0; z-index: 2; width: 100%; min-width: 0; min-height: 0;
-  border: none; background: transparent; color: #ffebbc; box-shadow: none;
-  display: flex; align-items: flex-end; justify-content: center; padding: 0 3px 5%;
-  font-size: clamp(10px,1.6cqw,22px); line-height: 1.1; border-radius: inherit;
-  touch-action: manipulation;
+body.classroom.widescreenGame #gameShell #stage #diceDock.diceWaiting #classDice { top:40%; }
+body.classroom.widescreenGame #gameShell #stage #diceDock.diceWaiting #roll {
+  display:flex; align-items:flex-end; justify-content:center; padding:0 2px 3%;
+  font-size:clamp(9px,1.6cqw,22px); line-height:1.1; color:#ffebbc; opacity:1;
 }
-body.classroom.widescreenGame #gameShell #stage #diceDock #roll:disabled { opacity: .78; cursor: default; }
-body.classroom.widescreenGame #gameShell #stage #diceDock #roll:focus-visible { outline: 3px solid white; outline-offset: 3px; }
 body.classroom.widescreenGame #stage #diceDock #result {
   inset: auto 2% auto auto; top: 2%; font-size: clamp(9px,1.1cqw,14px);
   max-width: 96%; padding: 2px 4px; z-index: 1; pointer-events: none;

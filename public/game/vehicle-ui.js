@@ -24,7 +24,11 @@
   const priceOf = id => id === 'snowmobile' ? rules.snowmobilePrice : id === 'jeep' ? rules.jeepPrice : 0;
   const individualRoom = state => state?.room?.assetMode === 'individual';
   const assetOwner = state => individualRoom(state) ? state.player : state.group || state.player;
-  const playerColor = seat => `hsl(${Math.round((Number(seat) || 1) * 137.508) % 360} 65% 44%)`;
+  function playerColor(seat, playerId, state = onlineState) {
+    const roster = state?.room.cardEdition === 158 ? state.group?.members : null;
+    const palette = globalThis.NAPropertyUI?.paletteFor(roster, playerId);
+    return palette?.band || `hsl(${Math.round((Number(seat) || 1) * 137.508) % 360} 65% 44%)`;
+  }
   function el(tag, cls, content) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -134,10 +138,15 @@
   }
   function updatePropertyAssets() {
     const enabled = isClass() && !!progress && (!onlineState || onlineState.room.economyEnabled === true);
+    const visual = onlineState?.room.cardEdition === 158;
     globalThis.NAPropertyUI?.updateAssets({ visible: enabled, disabled: busy || saveFailed,
       player: onlineState?.player || (progress ? engine.assetSummary(progress) : null),
       properties: onlineState ? onlineState.group?.properties || [] : localProperties(),
       ownerId: onlineState?.player.id || progress?.studentId, names,
+      visual, ...(visual ? {
+        palette: globalThis.NAPropertyUI.paletteFor(onlineState.group?.members, onlineState.player.id),
+        vehicles: vehicles.map(({ id, name }) => ({ id, name, art: VEHICLE_ART[artKey(onlineState.player.character, id)]?.file }))
+      } : {}),
       revision: onlineState?.group?.revision,
       canSell: !!onlineState && !!window.NAOnline?.canUseVehicle(),
       onSell: (item, revision) => window.NAOnline.sell(item, revision) });
@@ -267,6 +276,7 @@
 
   showQuestion = function (question, note) {
     if (!isClass() || window.NAOnline?.isActive() || !progress || !globalThis.NAPropertyUI) return original.showQuestion(question, note);
+    if (localLapNote) note = [localLapNote, note].filter(Boolean).join('｜');
     const offer = engine.propertyOffer(progress, pos, rules);
     if (offer?.reason === 'first_lap_required') {
       return original.showQuestion(question, [note, '完成第一圈後即可購買無主地'].filter(Boolean).join('｜'));
@@ -276,7 +286,7 @@
     busy = true; phase = 'property'; current = null; answered = false; $('overlay').hidden = true;
     let submitted = false;
     const show = message => globalThis.NAPropertyUI.showDecision({ key: `local:${stamp}:${turn}`, title: names[tileIndex], offer,
-      coins: progress.coins, canObserve: true, canAct: true, message,
+      coins: progress.coins, canObserve: true, canAct: true, message: message || localLapNote,
       onAction(action) {
         if (submitted || session !== stamp || round !== turn || !isClass()) return;
         if (action === 'skip') { submitted = true; globalThis.NAPropertyUI.hideDecision(); original.showQuestion(question, note); return; }
@@ -488,7 +498,8 @@
 
   // One continuous journey for a roll or a chance card. A later session must
   // never inherit an earlier frame, position or sound.
-  let journey = null;
+  let journey = null, localLapNote = '';
+  let pawnShake = null;
   async function travel(steps, stamp, segment = 'roll') {
     if (session !== stamp || !isClass()) return false;
     const start = pos;
@@ -529,9 +540,33 @@
       }
     }
     pos = route.endIndex;
-    if (!onlineState && progress) progress = engine.recordTravel(progress, steps, pos);
+    if (!onlineState && progress) {
+      if (segment === 'roll') localLapNote = '';
+      const before = progress.coins;
+      progress = engine.recordTravel(progress, steps, pos);
+      if (progress.coins > before) {
+        localLapNote = '完成一圈，起點獎勵 ＋' + (progress.coins - before) + ' 幣';
+        toast(localLapNote);
+      }
+    }
     render(); sync();
     return true;
+  }
+
+  async function retreatOther(event, stamp) {
+    const member = onlineState?.group?.members?.find(p => p.seat === event.targetSeat);
+    if (!member || stamp !== session) return;
+    const actor = focusedPlayerId, landing = pos;
+    focusedPlayerId = member.id;
+    pos = event.fromPos;
+    try {
+      await travel(event.targetStep, stamp, 'event');
+    } finally {
+      if (stamp === session) {
+        focusedPlayerId = actor; pos = landing;
+        render(); sync();
+      }
+    }
   }
 
   function travelTo(destination, stamp) {
@@ -563,7 +598,7 @@
       const [px, py] = project(x, y, 10);
       const piece = { id: player.id, seat: player.seat, label: String(player.seat).padStart(2, '0'),
         character: player.character, vehicle: player.vehicle || 'scooter', px, py,
-        lean: moving && ride ? ride.lean : 0, color: playerColor(player.seat),
+        lean: moving && ride ? ride.lean : 0, color: playerColor(player.seat, player.id, state),
         active: state.room.status !== 'lobby' && player.id === state.group?.activePlayerId,
         self: player.id === state.player.id };
       const key = moving && ride ? boardCoords[ride.endpoint]?.join(':') : (moving
@@ -609,23 +644,28 @@
   window.NAVehicleUI = Object.freeze({
     drawPlayers(ctx, project, boardCoords, motion) {
       if (!isClass() || !individualRoom(onlineState)) return false;
-      if (onlineState.room.economyEnabled) globalThis.NAPropertyUI?.drawProperties(ctx, project, boardCoords, onlineState.group?.properties || []);
+      const properties = onlineState.group?.properties || [];
+      const roster = onlineState.room.cardEdition === 158 ? onlineState.group?.members : null;
+      const night = (onlineState.group?.sceneRound - 1) % 4 >= 2;
+      if (onlineState.room.economyEnabled) globalThis.NAPropertyUI?.drawProperties(ctx, project, boardCoords, properties, roster, pos, night);
       const pieces = boardPieces(onlineState, focusedPlayerId, boardCoords, project, motion);
       for (const piece of pieces) {
         ctx.save();
         ctx.fillStyle = piece.color; ctx.strokeStyle = piece.active ? '#fff09a' : '#effaf1';
         ctx.lineWidth = piece.active ? 4 : piece.self ? 3 : 1.5;
         ctx.beginPath(); ctx.ellipse(piece.px, piece.py + 2, piece.height * .26, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        if (!drawVehicleArtwork(ctx, piece.character, piece.vehicle, piece.px, piece.py, piece.lean, piece.height, false)) {
+        const artX = piece.px + (pawnShake?.id === piece.id ? pawnShake.offset : 0);
+        if (!drawVehicleArtwork(ctx, piece.character, piece.vehicle, artX, piece.py, piece.lean, piece.height, false)) {
           const im = imgs[piece.character]?.[1];
           if (im?.complete && im.naturalWidth) {
             const height = piece.height * .7, width = height * im.naturalWidth / im.naturalHeight;
-            ctx.drawImage(im, piece.px - width / 2, piece.py - height, width, height);
+            ctx.drawImage(im, artX - width / 2, piece.py - height, width, height);
           }
         }
         ctx.restore();
       }
-      // Seat badges are drawn last so matching characters and crowded starting tiles remain distinguishable.
+      globalThis.NAPropertyUI?.drawOwnershipLabels(ctx, project, boardCoords, properties, roster, pos);
+      // Keep pawn badges legible even when matching characters share a tile.
       for (const piece of pieces) {
         ctx.save(); ctx.fillStyle = '#163d4b'; ctx.strokeStyle = piece.color; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.roundRect(piece.px - 17, piece.py + 8, 34, 22, 6); ctx.fill(); ctx.stroke();
@@ -645,7 +685,25 @@
   });
   window.NAVehicleControls = Object.freeze({
     isClass,
-    travel, travelTo,
+    travel, travelTo, retreatOther,
+    pawnAnchor(id) {
+      const at = coords[pos] || coords[0];
+      const pawn = boardPieces(onlineState, focusedPlayerId, coords, P, { x: at[0] + .5, y: at[1] + .5 })
+        .find(item => item.id === id);
+      return pawn ? { x: pawn.px, y: pawn.py, height: pawn.height } : null;
+    },
+    shakePawn(id) {
+      const shake = { id, offset: 0 }, stamp = session;
+      pawnShake = shake;
+      const offsets = [4, -5, 4, -3, 2, 0];
+      offsets.forEach((offset, index) => setTimeout(() => {
+        if (pawnShake !== shake) return;
+        if (session !== stamp || index === offsets.length - 1) pawnShake = null;
+        if (session !== stamp || journey) return;
+        shake.offset = offset;
+        render();
+      }, index * 52));
+    },
     playerColor,
     updatePropertyAssets,
     selectedDice: () => progress?.diceCount || 1,
@@ -667,8 +725,10 @@
       character=ch; const grade=Math.floor(state.room.classId/100);
       student={id:p.studentId,grade,classId:state.room.classId,seat:p.seat}; trial=false;level=band(grade);
       round=p.turnsUsed;score=p.correctThisStage; if(movePosition || changedFocus)pos=focus.pos || 0;
+      const owners = state.room.cardEdition === 158 && team?.properties?.length
+        ? '。土地所有權：' + team.properties.map(item => `${names[item.tileIndex]}是 ${String(item.ownerSeat).padStart(2, '0')} 號的土地`).join('；') : '';
       $('board').setAttribute('aria-label', personal
-        ? '本組棋盤。' + (team?.members || [p]).map(member => `${String(member.seat).padStart(2, '0')} 號${member.id === p.id ? '（你）' : ''}，${chars[member.character]}，${vehicles.find(item => item.id === member.vehicle)?.name || '滑板車'}，位於${names[member.pos || 0]}`).join('；')
+        ? '本組棋盤。' + (team?.members || [p]).map(member => `${String(member.seat).padStart(2, '0')} 號${member.id === p.id ? '（你）' : ''}，${chars[member.character]}，${vehicles.find(item => item.id === member.vehicle)?.name || '滑板車'}，位於${names[member.pos || 0]}`).join('；') + owners
         : '舊合作場次共用棋盤');
     },
     rebuildGarage: buildGarage,

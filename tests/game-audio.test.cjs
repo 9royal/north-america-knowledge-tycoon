@@ -142,7 +142,7 @@ function setup(options = {}) {
       }
       const clip = Buffer.from(bytes).toString('utf8');
       if (clip === 'completionApplause') return Promise.resolve({ duration: 2.1, clip });
-      if (clip.startsWith('toll:')) return Promise.resolve({ duration: 1.3, clip });
+      if (clip.startsWith('toll:') || clip === 'tom-omg') return Promise.resolve({ duration: 1.3, clip });
       return Promise.resolve({ duration: 1.6, clip: 'cheer' });
     }
     resume() {
@@ -791,4 +791,55 @@ test('applause and voice lifetimes release on mute, pagehide and failure without
   assert.equal(h.sound.play('completionApplause', { key: 'broken-speaker' }), false);
   assert.equal(statuses.at(-1), false);
   assert.ok(h.sources().every(node => node.disconnects > 0));
+});
+
+test('negative card voice uses the victim, suppresses repeats, stops on mute and never reuses the toll line', async () => {
+  const h = setup({ eventAssets: true });
+  h.host.NACardVoiceData = { tom: { base64: Buffer.from('tom-omg').toString('base64') } };
+  const lines = [];
+  let cancelled = 0;
+  h.host.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  h.host.speechSynthesis = { getVoices: () => [], speak: line => lines.push(line), cancel: () => cancelled++ };
+  await h.sound.unlock();
+  await new Promise(resolve => setImmediate(resolve));
+  const ctx = h.contexts[0];
+  assert.equal(h.sound.play('negativeCard', { key: 'self', character: 0 }), true);
+  assert.equal(h.sources().at(-1).buffer.clip, 'tom-omg');
+  for (let i = 1; i <= 5; i++) {
+    ctx.currentTime += 3;
+    const opts = { key: 'card:' + i, character: i };
+    assert.equal(h.sound.play('negativeCard', opts), true);
+    assert.equal(lines.at(-1).text, 'Oh my God!');
+    ctx.currentTime += 1;
+    assert.equal(h.sound.play('negativeCard', opts), false);
+    if (i !== 5) lines.at(-1).onend();
+  }
+  assert.equal(lines.length, 5);
+  h.sound.setMuted(true);
+  assert.equal(cancelled, 1);
+  assert.equal(h.sound.play('negativeCard', { key: 'muted', character: 0 }), false);
+  h.sound.setMuted(false);
+  h.hide();
+  assert.equal(h.sound.play('negativeCard', { key: 'hidden', character: 3 }), false);
+  assert.equal(lines.length, 5);
+});
+
+test('the six production negative-card recordings are distinct and routed to their own characters', async () => {
+  const h = setup({eventAssets:true, deferDecode:true});
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/game/card-voice-data.js'),'utf8'),h.host);
+  const cast = ['tom','huck','zorro','dorothy','anne','jo'];
+  const recordings = new Map(cast.map(id=>[h.host.NACardVoiceData[id].base64,id]));
+  assert.equal(recordings.size,6);
+  await h.sound.unlock();
+  const ctx = h.contexts[0];
+  for (const req of ctx.decodeRequests) {
+    const id = recordings.get(Buffer.from(req.bytes).toString('base64'));
+    req.resolve({duration:1.8,clip:id});
+  }
+  await new Promise(resolve=>setImmediate(resolve));
+  for (const [index,id] of cast.entries()) {
+    ctx.currentTime += 3;
+    assert.ok(h.sound.play('negativeCard',{key:'hit:'+id,character:index}));
+    assert.equal(h.sources().at(-1).buffer.clip,id);
+  }
 });

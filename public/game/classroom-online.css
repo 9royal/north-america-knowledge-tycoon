@@ -10,6 +10,16 @@
 #recoveryDetails summary{cursor:pointer;padding:5px 0}
 #recoveryDetails label{margin-top:8px;font-size:.875rem}
 #recoveryCode{max-width:260px;background:#f3f0e7;color:#173c4f;border:1px solid #8fabb3;border-radius:6px;padding:8px 10px;font-size:1rem;letter-spacing:.1em}
+#regCard #recoveryDetails p{color:#e4eeee;font-size:.875rem}
+#quickClassroomResume{margin:0 0 16px}
+#resumeClassroom{width:100%;min-height:50px;background:#edc16b;color:#153e51;font-weight:850;border:2px solid #fff0b3;border-radius:10px}
+#regCard #resumeClassroomStatus{color:#fff0cb;font-size:.9rem}
+#resumeClassroomStatus:empty{display:none}
+.boardToll{position:absolute;inset:0;z-index:4;pointer-events:none}
+.boardTollStatus{position:absolute;top:3%;left:50%;transform:translateX(-50%);max-width:55%;text-align:center;padding:5px 9px;border-radius:8px;background:#163a4def;color:#fff5c9;font:800 clamp(11px,1.4vw,16px)/1.3 system-ui,sans-serif}
+.boardTollFloat{position:absolute;transform:translateX(-50%);white-space:nowrap;padding:3px 6px;border-radius:7px;color:white;font:850 clamp(10px,1.35vw,15px)/1.35 system-ui,sans-serif;box-shadow:0 2px 7px #142c3a8c}
+.boardTollFloat.debit{background:#8e2823}.boardTollFloat.credit{background:#195236}
+.boardTollCoin{position:absolute;width:clamp(14px,2.1vw,26px);height:clamp(14px,2.1vw,26px);font-size:clamp(9px,1.5vw,16px)}
 #teamPanel{background:#123e53;border:1px solid #668b92;border-radius:14px;padding:14px 18px;margin-top:12px;box-shadow:0 4px 0 #082d41}
 .teamHeading{display:flex;justify-content:space-between;align-items:center;gap:12px}
 #roomBadge{font-size:.875rem;color:#c3ddd8}

@@ -107,6 +107,8 @@
     if (isWhole(state.coins) && isWhole(state.totalEarned) && state.coins > state.totalEarned) errors.push('coins_exceed_total_earned');
     if (!Number.isInteger(state.pos) || state.pos < 0 || state.pos >= BOARD_SIZE) errors.push('invalid_position');
     const lapProgress = state.lapProgress === undefined ? 0 : state.lapProgress;
+    const lapRemainder = state.lapRemainder ?? (lapProgress < 0 ? lapProgress : state.pos);
+    if (!Number.isSafeInteger(lapRemainder) || lapRemainder >= BOARD_SIZE) errors.push('invalid_lap_remainder');
     if (!Number.isSafeInteger(lapProgress) || lapProgress > BOARD_SIZE) errors.push('invalid_lap_progress');
     if (!Number.isInteger(state.diceCount) || state.diceCount < 1 || !vehicle || state.diceCount > vehicle.maxDice) errors.push('invalid_dice_count');
     const owned = state.ownedVehicles;
@@ -130,7 +132,7 @@
         version: 1, studentId: state.studentId, character: state.character, vehicle: state.vehicle,
         ownedVehicles: VEHICLES.filter(item => owned.includes(item.id)).map(item => item.id),
         coins: state.coins, totalEarned: state.totalEarned, correct: state.correct,
-        round: state.round, pos: state.pos, lapProgress, diceCount: state.diceCount,
+        round: state.round, pos: state.pos, lapProgress, lapRemainder, diceCount: state.diceCount,
         rewarded: state.rewarded.slice(), seen: state.seen.slice(),
         properties: properties.map(item => ({ tileIndex: item.tileIndex, level: item.level, invested: item.invested })),
         vehicleInvestment: state.vehicleInvestment ?? null, updatedAt: state.updatedAt
@@ -232,7 +234,13 @@
   function recordTravel(state, steps, position) {
     // Once a complete forward lap is reached, later reverse legs keep it unlocked.
     const lapProgress = state.lapProgress === BOARD_SIZE ? BOARD_SIZE : Math.min(BOARD_SIZE, state.lapProgress + steps);
-    return { ...state, pos: position, lapProgress };
+    // Keep this signed counter separate from the permanent land unlock.
+    const distance = (state.lapRemainder ?? (state.lapProgress < 0 ? state.lapProgress : state.pos)) + steps;
+    const laps = Math.max(0, Math.floor(distance / BOARD_SIZE));
+    const bonus = 20 * laps;
+    const coins = state.coins + bonus, totalEarned = state.totalEarned + bonus;
+    if (!Number.isSafeInteger(coins) || !Number.isSafeInteger(totalEarned)) throw new RangeError('balance_limit');
+    return { ...state, pos: position, lapProgress, lapRemainder: distance - laps * BOARD_SIZE, coins, totalEarned };
   }
 
   const isPropertyTile = index => Number.isInteger(index) && index >= 1 && index < BOARD_SIZE && ![5, 13, 21, 29].includes(index);

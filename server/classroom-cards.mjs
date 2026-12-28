@@ -1,6 +1,8 @@
 import { PROPERTY_TILES, economyRules } from './property-economy.mjs';
 
-export const newRules = room => room.data.cardEdition === 157 && room.data.economyEnabled === true;
+export const ATTACK_CARD_EDITION = 158;
+export const attackRules = room => room.data?.cardEdition === ATTACK_CARD_EDITION && room.data.economyEnabled === true;
+export const newRules = room => attackRules(room) || (room.data?.cardEdition === 157 && room.data.economyEnabled === true);
 const pick = (list, random) => list[Math.floor(random() * list.length)];
 function shuffle(list, random) {
   const out = [...list];
@@ -14,24 +16,65 @@ const decks = {
   chance: ['順風旅行','走錯路了','北美特快車','自由旅行','知識加倍','交通優惠'],
   fate: ['意外之財','載具維修','房屋維護','旅行補助','幸運通行','神祕寶箱']
 };
-function draw(group, type, random) {
+const attackTitles = { chance: '金幣突襲', fate: '北極暴風雪' };
+
+function draw(room, group, type, random) {
   const deck = ((group.decks ||= {})[type] ||= { cards: [] });
   if (!deck.cards.length) {
-    deck.cards = shuffle(decks[type], random);
+    deck.cards = shuffle(attackRules(room) ? [...decks[type], attackTitles[type]] : decks[type], random);
     if (deck.cards[0] === deck.last) deck.cards.push(deck.cards.shift());
   }
   return deck.last = deck.cards.shift();
 }
 
+function attackTarget(room, group, random) {
+  const count = group.memberIds.length;
+  // The server random source supplies unsigned 32-bit samples. Drop the
+  // incomplete final bucket so every member has exactly the same probability.
+  const range = 2 ** 32, limit = range - range % count;
+  let sample;
+  do { sample = Math.floor(random() * range); } while (sample >= limit);
+  const id = group.memberIds[Math.floor(sample / (limit / count))];
+  return room.data.players.find(player => player.id === id);
+}
+
 export function drawEvent(room, group, player, turn, random) {
   const type = [5,21].includes(turn.rolledPos) ? 'chance' : 'fate';
-  const title = draw(group, type, random);
+  const title = draw(room, group, type, random);
   const event = turn.event = { type, title };
+  if (attackRules(room) && title === attackTitles[type]) {
+    const target = attackTarget(room, group, random);
+    event.negative = true;
+    event.targetSeat = target.seat;
+    event.targetCharacter = target.character;
+    const label = `${String(target.seat).padStart(2, '0')} 號${target.id === player.id ? '（自己）' : ''}`;
+    if (type === 'chance') {
+      const paid = Math.min(target.coins, 5);
+      target.coins -= paid;
+      event.delta = paid ? -paid : 0;
+      event.detail = `${label}被抽中，銀行收回 ${paid} 幣。`;
+    } else {
+      const self = target.id === player.id;
+      event.fromPos = self ? turn.rolledPos : target.pos;
+      event.toPos = (event.fromPos + 32 - 2) % 32;
+      if (self) {
+        event.step = -2;
+        turn.finalPos = event.toPos;
+      } else event.targetStep = -2;
+      event.detail = `${label}被抽中，立即後退 2 格，照常答題。`;
+    }
+    return;
+  }
   const perks = player.perks ||= {};
   const buildings = Object.values(group.properties || {}).filter(p => p.ownerId === player.id && p.level > 0).length;
   const prize = title === '神祕寶箱' ? pick(['黃金寶藏','旅遊津貼','建築補助券','載具優惠券','免繳通行券','知識獎勵券'], random) : null;
   const effect = prize || title;
   const amount = { 意外之財:10, 載具維修:-5, 房屋維護:-2, 旅行補助:5, 黃金寶藏:20, 旅遊津貼:10 }[effect];
+  if (amount < 0 || effect === '走錯路了') {
+    event.negative = true;
+    event.targetSeat = player.seat;
+    event.targetCharacter = player.character;
+  }
   if (amount) {
     const unit = Math.max(1, Math.round(Math.abs(amount) * room.rules.reward / 10));
     event.delta = Math.max(-player.coins, Math.sign(amount) * unit * (effect === '房屋維護' ? buildings : 1));

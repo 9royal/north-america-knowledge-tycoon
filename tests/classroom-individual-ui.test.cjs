@@ -7,6 +7,7 @@ const vm = require('node:vm');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const vehicleSource = read('public/game/vehicle-ui.js');
+const propertySource = read('public/game/property-ui.js');
 const onlineSource = read('public/game/classroom-online.js');
 const legacySource = read('public/game/legacy-game.js');
 const engine = vm.runInNewContext(read('public/game/classroom-engine.js') + '\nNAClassroom;', {});
@@ -141,12 +142,12 @@ test('classroom character selection plays voice immediately and explains the abi
   $('regGrades').closest = () => $('gradesGroup');
   $('#regCharacters').previousElementSibling = element('p');
   Object.assign(context, {
-    ui: h.ui, regGrade: 7, regClass: 1, regSeat: 1, regCharacter: -1, roomInfo: null, joining: false,
+    ui: h.ui, regGrade: 7, regClass: 1, regSeat: 1, regCharacter: -1, roomInfo: null, joining: false, resuming: false,
     classCount: () => 10, seatCount: () => 40,
     ASSETS: { sprites: chars.map((_, index) => ['', `character-${index}.png`]) }, make: element,
     abilityInfo: character => context.NACharacterAbilities.forCharacter(character),
     onlineEntry: () => context.mode === 'classroom' && context.regMode === 'points',
-    readSaved: () => null,
+    readSaved: () => null, enteredRecovery: () => '', updateQuickResume() {},
     NACharacterVoice: { select(index) { selections.push({ index, priorTile: $('regCharacters').children[index] }); } }
   });
   vm.runInContext(read('public/game/character-abilities.js')
@@ -185,13 +186,13 @@ test('first classroom attach keeps the selected voice while later group updates 
   const stops = [];
   $('recoveryCode').value = '';
   Object.assign(context, {
-    remote: null, roomInfo: snapshot.room, regMode: 'points', regSeat: 1, regCharacter: 3, joining: false, joinAttempt: null,
+    remote: null, roomInfo: snapshot.room, regMode: 'points', regSeat: 1, regCharacter: 3, joining: false, resuming: false, joinAttempt: null,
     NASound: { stopAll: options => stops.push(options?.preserveCharacterVoice === true) },
     base: { sync: context.base.sync },
-    pollTimer: null, readSaved: () => null,
+    pollTimer: null, pollFailures: 0, readSaved: () => null, enteredRecovery: () => '', seenTolls: new Set(), tollInProgress: '',
     saveCredential: value => { context.credential = value; },
     api: async () => ({ token: 'fixture-only', state: snapshot }),
-    uuid: () => 'fixture-join', setInterval: () => 1, renderReg() {}, reconcileView() {}
+    uuid: () => 'fixture-join', setTimeout: () => 1, clearTimeout() {}, renderReg() {}, reconcileView() {}
   });
   vm.runInContext(section(onlineSource, "  $('regConfirm').onclick = async function ()", '  async function refreshState('), context);
   await $('regConfirm').onclick();
@@ -200,6 +201,64 @@ test('first classroom attach keeps the selected voice while later group updates 
 
   context.applyState({ ...snapshot, group: { ...snapshot.group, id: 'updated-group' } });
   assert.deepEqual(stops, [true, false]);
+});
+
+function resumeHarness() {
+  const h = vehicleHarness(), { context, $ } = h;
+  const localStorage = Object.create(null), sessionStorage = Object.create(null);
+  for (const storage of [localStorage, sessionStorage]) Object.defineProperties(storage, {
+    getItem: { value: key => storage[key] ?? null },
+    setItem: { value: (key, value) => { storage[key] = String(value); } },
+    removeItem: { value: key => { delete storage[key]; } }
+  });
+  const stateFixture = state();
+  $('modeClass').click = () => { context.mode = 'classroom'; };
+  $('roomCode').value = '';
+  Object.assign(context, {
+    credential: null, localStorage, sessionStorage, resuming: false, joining: false, status: 200,
+    regMode: 'points', active: () => Boolean(context.connectedState),
+    normalizeCode: text => String(text || '').trim().toUpperCase(), seatLabel: seat => `${seat} 號`,
+    roomInfo: null, recoverySeat: 0, sent: [],
+    lookupRoom: async () => { context.roomInfo = stateFixture.room; context.regSeat = context.recoverySeat; },
+    api: async (route, options) => {
+      context.sent.push({ route, ...options });
+      if (context.status !== 200) throw Object.assign(new Error('連線未完成'), { status: context.status });
+      return { ok: true, state: stateFixture };
+    },
+    connectState: result => { context.connectedState = result; }
+  });
+  vm.runInContext(section(onlineSource, '  const sessionKey =', '  let roomInfo =')
+    + section(onlineSource, '  const tokenKey =', '  const enteredRecovery =')
+    + section(onlineSource, '  function readSaved(', '  async function api('), context);
+  return h;
+}
+
+test('quick resume finds legacy local enrollment in a new tab and reads progress without rejoining', async () => {
+  const { context, $ } = resumeHarness();
+  context.localStorage.setItem('NA_classroom_token_v10_TEST12_1', 'fixture-token');
+  assert.equal(context.recentCredential('').seat, 1);
+  await $('resumeClassroom').onclick();
+  assert.deepEqual(plain(context.sent), [{ route: '/api/student/state', token: 'fixture-token' }]);
+  assert.equal(context.connectedState.player.coins, 20);
+  assert.equal(context.connectedState.group.activePlayerId, 'one');
+  assert.equal(JSON.parse(context.localStorage.getItem('NA_classroom_recent_v158')).seat, 1);
+  assert.equal($('quickClassroomResume').hidden, true);
+});
+
+test('quick resume keeps credentials on a temporary error and opens recovery on an expired credential', async () => {
+  const { context, $ } = resumeHarness();
+  const key = 'NA_classroom_token_v10_TEST12_1';
+  context.localStorage.setItem(key, 'fixture-token');
+  context.status = 503;
+  await $('resumeClassroom').onclick();
+  assert.equal(context.localStorage.getItem(key), 'fixture-token');
+  assert.equal($('quickClassroomResume').hidden, false);
+  context.status = 401;
+  await $('resumeClassroom').onclick();
+  assert.equal(context.localStorage.getItem(key), null);
+  assert.equal(context.regSeat, 1);
+  assert.equal($('recoveryDetails').open, true);
+  assert.match($('regWarning').textContent, /換機碼/);
 });
 
 test('personal UI keeps each student wallet, character, vehicle and position separate', () => {
@@ -403,6 +462,8 @@ test('local trial explains the land lock in the reading question and offers purc
   await h.ui.travel(2, 1);
   h.context.showQuestion(q);
   assert.equal(h.context.progress.lapProgress,32);
+  assert.equal(h.context.progress.coins,50);
+  assert.match(h.context.propertyDialogs[0].message,/起點獎勵 ＋20 幣/);
   assert.equal(h.context.propertyDialogs[0].offer.action,'buy');
   assert.equal(h.context.propertyDialogs[0].offer.canAfford,true);
 });
@@ -484,4 +545,26 @@ test('confirmed classroom end exposes the actual group asset honor list, not ear
   assert.deepEqual(plain(config.honors.map(p => [p.id,p.total,p.rank])), [['two',140,1],['one',80,2]]);
   assert.equal(config.stats[2].value,'80 幣');
   assert.equal(h.$('roll').disabled,true);
+});
+
+test('v158 draws the same owner color and seat label for land, a cabin and an extension', () => {
+  const { NAPropertyUI: ui } = vm.runInNewContext(propertySource + '\nglobalThis', {});
+  const players = [15, 4, 8, 16, 23, 31].map(seat => ({ id: `seat-${seat}`, seat }));
+  const colors = players.map(player => ui.paletteFor(players, player.id).band);
+  assert.equal(new Set(colors).size, 6);
+  assert.equal(ui.paletteFor(players, 'another-group'), null);
+  const property = (tileIndex, index, level) => ({ tileIndex, ownerId: players[index].id, ownerSeat: players[index].seat, level });
+  const properties = [property(3, 0, 0), property(11, 1, 1), property(22, 2, 2)];
+  const fills = [], labels = [];
+  const ctx = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, stroke() {}, roundRect() {},
+    fill() { fills.push(this.fillStyle); },
+    fillText(label, x, y) { labels.push({ label, x, y }); }
+  };
+  ui.drawProperties(ctx, project, coords, properties, players, 3, true);
+  for (const color of colors.slice(0, 3)) assert.ok(fills.includes(color));
+  assert.ok(fills.includes('#ffbc58'), 'Occupied cabins use warm windows at night');
+  ui.drawOwnershipLabels(ctx, project, coords, properties, players, 3);
+  assert.deepEqual(labels.map(item => item.label), ['15 號', '04 號', '08 號']);
+  assert.ok(labels.every(({ x, y }) => x > 0 && x < 1280 && y > 0 && y < 720));
 });

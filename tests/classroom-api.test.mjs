@@ -388,6 +388,7 @@ test('one-time recovery rotates the student token without replacing the student 
   const student = await f.join(room, 1);
   const code = await f.recovery(room, student.state.player.id);
   assert.match(code.recoveryCode, /^[A-Z0-9]{8}$/);
+  denied(await f.post(`/api/rooms/${room.code}/join`, { seat: 2, character: 0, recoveryCode: code.recoveryCode }), [409], 'invalid_recovery_code');
   assert.equal(Date.parse(code.expiresAt) - Date.parse('2026-12-14T02:00:00.000Z'), 10 * 60 * 1000);
   assert.ok(!JSON.stringify(f.DB.persistedRows()).includes(code.recoveryCode), 'Recovery codes must not be stored as plaintext');
   const swapped = await f.join(room, 1, { recoveryCode: code.recoveryCode });
@@ -834,6 +835,35 @@ test('different groups can roll and answer concurrently without losing individua
     assert.equal(player.pos, 0);
     assert.equal(player.totalAnswered, 0);
   }
+});
+
+test('conditional student state tracks the same group, teacher actions and credential rotation', async t => {
+  const f = await fixture(t);
+  const team = await cohort(f, 6, { groupCount: 2 });
+  const { groups } = await f.snapshot(team.room);
+  const actor = member(team, groups[0].activePlayerId);
+  const incoming = member(team, groups[0].memberIds[1]);
+  const other = member(team, groups[1].activePlayerId);
+  const viewPath = view => `/api/student/state?view=${encodeURIComponent(`${view.room.stage}:${view.room.status}:${view.group.id}:${view.group.revision}`)}`;
+  const view = async (student, state) => ok(await f.api(viewPath(state), { token: student.token }));
+  const initial = await f.state(incoming.token);
+  assert.deepEqual(await view(incoming, initial), { ok: true, unchanged: true });
+  await completeTurn(f, other);
+  assert.deepEqual(await view(incoming, initial), { ok: true, unchanged: true });
+  await completeTurn(f, actor);
+  const received = (await view(incoming, initial)).state;
+  assert.equal(received.group.activePlayerId, incoming.state.player.id);
+  assert.equal(received.group.turnIndex, 1);
+  f.advance(31000);
+  assert.deepEqual(await view(incoming, received), { ok: true, unchanged: true });
+  assert.equal((await f.state(incoming.token)).player.online, true);
+  ok(await f.action(team.room, 'pause'));
+  assert.equal((await view(incoming, received)).state.room.status, 'paused');
+  const paused = await f.state(incoming.token);
+  const recovery = await f.recovery(team.room, incoming.state.player.id);
+  const replacement = await f.join(team.room, incoming.state.player.seat, { recoveryCode: recovery.recoveryCode });
+  denied(await f.api(viewPath(paused), { token: incoming.token }), [401], 'invalid_student_token');
+  assert.deepEqual(await view(replacement, paused), { ok: true, unchanged: true });
 });
 
 test('31 students complete 93 answers over three cyclic rounds across uneven concurrent groups and can keep playing', async t => {

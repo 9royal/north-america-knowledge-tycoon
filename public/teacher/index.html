@@ -16,7 +16,7 @@
   <script src="./award-audio.js?v=0.15.7" defer></script>
   <script src="./honors.js?v=0.15.7" defer></script>
   <script src="./login.js?v=0.15.7" defer></script>
-  <script src="./teacher.js?v=0.15.7" defer></script>
+  <script src="./teacher.js?v=0.15.8" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -77,7 +77,7 @@
               <div class="capacity-row"><span id="selectedClass">701 班</span><strong id="capacityLabel">最多 31 人</strong></div>
               <label class="field-label" for="createGroupCount">預設分成幾組</label><input id="createGroupCount" name="groupCount" type="number" min="1" max="40" step="1" value="6" required><p id="groupEstimate" class="field-help">以 31 人估算：1 組 6 人、5 組 5 人。實際依加入人數均分。</p>
               <div class="rules-fields"><label>答對獎金<input id="reward" name="reward" type="number" min="1" max="1000" step="1" value="10" required><span>遊戲幣／題</span></label><label>雪地摩托車<input id="snowmobilePrice" name="snowmobilePrice" type="number" min="1" max="100000" step="1" value="30" required><span>遊戲幣</span></label><label>吉普車<input id="jeepPrice" name="jeepPrice" type="number" min="1" max="100000" step="1" value="60" required><span>遊戲幣</span></label></div>
-              <p class="field-help">金額在建立後固定；每人從滑板車、0 幣開始，賺取自己的遊戲幣換車。每回合擲骰並答一題後換下一位，持續輪流至教師暫停或結束。每位學生繞完自己的第一圈後才可購地。</p><p id="createError" class="inline-error" role="alert" hidden></p>
+              <p class="field-help">金額在建立後固定；每人從滑板車、0 幣開始，賺取自己的遊戲幣換車。每回合擲骰並答一題後換下一位，持續輪流至教師暫停或結束。每位學生繞完自己的第一圈後才可購地。每向前完成一圈，停在或通過起點可得 20 幣。</p><p id="createError" class="inline-error" role="alert" hidden></p>
               <button id="createRoom" class="button button-gold full-width" type="submit">建立場次</button>
             </fieldset>
           </form>
@@ -116,7 +116,7 @@
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
   <noscript><p class="notice">教師控制室需要啟用 JavaScript 才能連線。</p></noscript>
-  <footer>北美知識大亨・教師控制室 v0.15.7<span>課堂遊戲幣與書展集點分開記錄</span></footer>
+  <footer>北美知識大亨・教師控制室 v0.15.8<span>課堂遊戲幣與書展集點分開記錄</span></footer>
 <script src="/game/background-music.js?v=0.15.7" defer></script>
 </body>
 </html>

@@ -7,12 +7,17 @@
     nextPlayer: $('nextPlayer').onclick };
   const sessionKey = 'NA_classroom_active_v10';
   const tokenPrefix = 'NA_classroom_token_v10_';
+  const resumeKey = 'NA_classroom_recent_v158';
   let roomInfo = null, remote = null, credential = null;
   let connected = true, mutation = false, animating = false, joining = false, polling = false;
   let selectedDice = 1, viewKey = '', heldFeedback = null, dismissedFeedback = '';
   let displayedQuestionRevision = '', displayedQuestionTurnId = '';
   let requestRetry = null, pollTimer = null, lookupGeneration = 0, joinAttempt = null, connectionError = '';
+  let pollFailures = 0;
   let tokenStorageOK = true;
+  let resuming = false, recoverySeat = 0;
+  const seenTolls = new Set();
+  let tollInProgress = '';
   const active = () => !!credential && !!remote;
   const isIndividual = () => remote?.room.assetMode === 'individual';
   const isCyclic = () => remote?.room.turnPolicy === 'cyclic-one';
@@ -28,13 +33,18 @@
   const uuid = () => crypto.randomUUID();
   const normalizeCode = value => String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   const tokenKey = (code, seat) => tokenPrefix + code + '_' + seat;
+  const enteredRecovery = () => $('recoveryCode').value.trim().toUpperCase();
 
   document.querySelector('.modePicker').insertAdjacentHTML('afterend', `
+    <section id="quickClassroomResume" hidden aria-label="繼續課堂冒險">
+      <button id="resumeClassroom" type="button">繼續上一場</button>
+      <p id="resumeClassroomStatus" role="status"></p>
+    </section>
     <section id="roomEntry" hidden aria-label="加入課堂場次">
       <label for="roomCode">輸入老師提供的房號</label>
       <div class="roomCodeRow"><input id="roomCode" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="6 碼房號"><button id="findRoom" type="button">讀取場次</button></div>
       <p id="roomInfo" role="status">同組同一張棋盤，每人自己的角色與遊戲幣，完成一題就換下一位。</p>
-      <details id="recoveryDetails"><summary>更換裝置或恢復座號</summary><label for="recoveryCode">老師提供的 8 碼換機碼</label><input id="recoveryCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="需要時再填入"></details>
+      <details id="recoveryDetails"><summary>更換裝置或恢復座號</summary><label for="recoveryCode">老師提供的 8 碼換機碼</label><input id="recoveryCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="輸入換機碼，再選原座號"><p>使用原座號和換機碼即可恢復角色與進度。</p></details>
     </section>`);
   $('vehicleBar').insertAdjacentHTML('beforebegin', `
     <section id="teamPanel" hidden aria-label="本組狀態"><div class="teamHeading"><div><span id="roomBadge"></span><h2 id="teamName"></h2></div><div id="personalProgress"></div></div><div id="personalAbility" hidden aria-live="polite"></div><ol id="teamMembers" aria-label="組員操作順序"></ol><div class="teamTurnRow"><strong id="turnNotice" role="status"></strong><button id="refreshClass" type="button">重新連線</button></div></section>`);
@@ -43,7 +53,7 @@
   $('regCharacters').insertAdjacentHTML('afterend', '<div id="regAbility" hidden aria-live="polite"></div>');
   $('modeClass').querySelector('small').textContent = '每題換人・個人賺幣換車';
   $('finishClass').textContent = '離開場次';
-  document.querySelector('footer>span').textContent = 'v0.15.7 · 北美知識大亨｜閱讀、擲骰，出發探索。';
+  document.querySelector('footer>span').textContent = 'v0.15.8 · 北美知識大亨｜閱讀、擲骰，出發探索。';
   $('gameTeacher').textContent = $('regTeacher').textContent = '教師專區';
 
   function readSaved(code, seat) {
@@ -51,15 +61,72 @@
   }
   function saveCredential(value) {
     credential = value;
+    try { sessionStorage.setItem(sessionKey, JSON.stringify(value)); } catch { /* A new tab can still use local storage. */ }
     try {
-      sessionStorage.setItem(sessionKey, JSON.stringify(value));
       localStorage.setItem(tokenKey(value.code, value.seat), value.token);
+      localStorage.setItem(resumeKey, JSON.stringify({ code: value.code, seat: value.seat }));
+      tokenStorageOK = true;
     } catch { tokenStorageOK = false; }
   }
   function clearActiveCredential() {
     credential = null;
     try { sessionStorage.removeItem(sessionKey); } catch { /* Existing server record is unaffected. */ }
   }
+  function recentCredential(roomCode) {
+    try {
+      const recent = JSON.parse(localStorage.getItem(resumeKey));
+      const token = recent && readSaved(recent.code, recent.seat);
+      if (token && (!roomCode || roomCode === recent.code)) return { ...recent, token };
+      if (!roomCode && localStorage.getItem(resumeKey) !== null) return null;
+      // v0.15.7 kept a token per seat but did not record the most recent one.
+      const matches = Object.keys(localStorage).filter(key => key.startsWith(tokenPrefix))
+        .map(key => key.slice(tokenPrefix.length).match(/^([A-Z0-9]{6})_(\d{1,2})$/))
+        .filter(match => match && (!roomCode || roomCode === match[1]));
+      if (matches.length === 1) {
+        const [, code, seat] = matches[0];
+        return { code, seat: Number(seat), token: readSaved(code, seat) };
+      }
+    } catch { /* Storage may be unavailable on shared devices. */ }
+    return null;
+  }
+  function updateQuickResume() {
+    const saved = recentCredential(normalizeCode($('roomCode').value));
+    $('quickClassroomResume').hidden = !saved || active() || regMode === 'trial';
+    $('resumeClassroom').disabled = resuming || joining;
+    $('resumeClassroom').textContent = resuming ? '正在找回進度…' : saved ? `繼續上一場｜${seatLabel(saved.seat)}` : '繼續上一場';
+  }
+  async function resumeClassroom(saved) {
+    if (!saved?.token || resuming || joining || active()) return false;
+    resuming = true; updateQuickResume();
+    $('resumeClassroomStatus').textContent = '';
+    try {
+      const result = await api('/api/student/state', { token: saved.token });
+      saveCredential(saved);
+      connectState(result.state);
+      return true;
+    } catch (error) {
+      if ([401, 404].includes(error.status)) {
+        clearActiveCredential();
+        try {
+          const key = tokenKey(saved.code, saved.seat);
+          if (localStorage.getItem(key) === saved.token) localStorage.removeItem(key);
+        } catch { /* Existing enrollment remains in the room. */ }
+        $('modeClass').click(); $('roomCode').value = saved.code;
+        recoverySeat = saved.seat;
+        await lookupRoom();
+        if (roomInfo?.code === saved.code) {
+          $('recoveryDetails').open = true;
+          $('recoveryCode').focus();
+          $('regWarning').textContent = '請向老師取得換機碼，沿用原座號繼續。';
+        }
+      } else {
+        $('resumeClassroomStatus').textContent = error.message;
+        if ($('quickClassroomResume').hidden) $('roomInfo').textContent = error.message;
+      }
+      return false;
+    } finally { resuming = false; updateQuickResume(); }
+  }
+  $('resumeClassroom').onclick = () => resumeClassroom(recentCredential(normalizeCode($('roomCode').value)));
   async function api(path, options = {}) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
@@ -107,6 +174,7 @@
       regClass = roomInfo.classId % 100;
     }
     base.renderReg();
+    updateQuickResume();
     $('roomEntry').hidden = !wantsOnline;
     $('regGrades').closest('.regGroup').hidden = wantsOnline;
     if (wantsOnline) $('classGroup').hidden = true;
@@ -127,8 +195,9 @@
     if (shared) $('regHelp').textContent = '加入舊合作場次：共用角色、載具與遊戲幣，沿用兩輪規則';
     if (!roomInfo) { $('regConfirm').disabled = true; return; }
     $('regPath').textContent = `${roomInfo.classId} 班${regSeat ? ' ' + regSeat + ' 號' : '・請選座號'}${regCharacter >= 0 ? '｜' + chars[regCharacter] : ''}`;
-    $('regConfirm').disabled = joining || !regSeat || regCharacter < 0;
-    $('regConfirm').textContent = joining ? '加入中…' : readSaved(roomInfo.code, regSeat) ? '回到我的組別' : '加入冒險';
+    const recovering = enteredRecovery().length === 8;
+    $('regConfirm').disabled = joining || resuming || !regSeat || (regCharacter < 0 && !recovering && !readSaved(roomInfo.code, regSeat));
+    $('regConfirm').textContent = joining ? '加入中…' : recovering || readSaved(roomInfo.code, regSeat) ? '回到我的組別' : '加入冒險';
   };
 
   async function lookupRoom() {
@@ -144,33 +213,46 @@
       const result = await api('/api/rooms/' + encodeURIComponent(code) + '/info', { token: null });
       if (generation !== lookupGeneration) return;
       roomInfo = result.room;
+      if (recoverySeat) { regSeat = recoverySeat; recoverySeat = 0; }
       $('roomInfo').textContent = `${roomInfo.classId} 班｜${roomInfo.title}｜${roomInfo.assetMode === 'individual' ? '每題換人・個人資產' : '舊合作場次・共用資產'}｜${statusNames[roomInfo.status]}｜已加入 ${result.joined}／${roomInfo.capacity} 人`;
       if (roomInfo.firstLapRequired) $('roomInfo').textContent += '｜繞完自己的第一圈後可買地';
+      if (roomInfo.cardEdition === 158) $('roomInfo').textContent += '｜每完成一圈 ＋20 幣';
       renderReg();
     } catch (error) { if (generation === lookupGeneration) $('roomInfo').textContent = error.message; }
     finally { if (generation === lookupGeneration) $('findRoom').disabled = false; }
   }
   $('findRoom').onclick = lookupRoom;
+  $('recoveryCode').oninput = () => {
+    if (!roomInfo || !regSeat) return;
+    const returning = enteredRecovery().length === 8 || !!readSaved(roomInfo.code, regSeat);
+    $('regConfirm').disabled = joining || resuming || (regCharacter < 0 && !returning);
+    $('regConfirm').textContent = returning ? '回到我的組別' : '加入冒險';
+  };
   $('roomCode').onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); lookupRoom(); } };
   $('roomCode').oninput = () => {
     const code = normalizeCode($('roomCode').value); $('roomCode').value = code;
     if (!roomInfo || code !== roomInfo.code) {
-      lookupGeneration++; roomInfo = null; regSeat = 0; regCharacter = -1; joinAttempt = null;
+      lookupGeneration++; roomInfo = null; regSeat = 0; regCharacter = -1; joinAttempt = null; recoverySeat = 0;
+      $('recoveryCode').value = ''; $('resumeClassroomStatus').textContent = '';
       globalThis.NACharacterVoice?.clear();
       $('findRoom').disabled = false; $('roomInfo').textContent = '輸入房號後，請先讀取場次。'; renderReg();
     }
   };
   $('regConfirm').onclick = async function () {
     if (!onlineEntry()) { base.confirm(); return; }
-    if (joining || !roomInfo || !regSeat || regCharacter < 0) return;
+    if (joining || resuming || !roomInfo || !regSeat) return;
+    const recoveryCode = enteredRecovery() || undefined;
+    const savedToken = readSaved(roomInfo.code, regSeat);
+    if (savedToken && !recoveryCode) return resumeClassroom({ code: roomInfo.code, seat: regSeat, token: savedToken });
+    if (regCharacter < 0 && recoveryCode?.length !== 8) return;
     joining = true; renderReg();
     const code = roomInfo.code, seat = regSeat;
-    const fields = { seat, character: regCharacter, recoveryCode: $('recoveryCode').value.trim().toUpperCase() || undefined };
+    const fields = { seat, character: Math.max(0, regCharacter), recoveryCode };
     const fingerprint = code + JSON.stringify(fields);
     if (joinAttempt?.fingerprint !== fingerprint) joinAttempt = { fingerprint, body: { ...fields, requestId: uuid() } };
     try {
       const result = await api('/api/rooms/' + encodeURIComponent(code) + '/join', {
-        token: readSaved(code, seat), body: joinAttempt.body
+        token: recoveryCode ? null : savedToken, body: joinAttempt.body
       });
       joinAttempt = null;
       saveCredential({ code, seat, token: result.token });
@@ -192,13 +274,16 @@
     session++; viewKey = ''; heldFeedback = null; dismissedFeedback = ''; requestRetry = null;
     clearDisplayedQuestion();
     connected = true; selectedDice = assetOwner(state).diceCount || 1;
+    seenTolls.clear();
+    for (const receipt of state.recentTolls || []) rememberToll(receipt.id);
+    if (state.pending?.tollReceipt) rememberToll(state.pending.tollReceipt.id);
     $('registration').hidden = true;
     $('summary').hidden = true;
     $('overlay').hidden = true;
     document.body.classList.add('onlineClassroom');
-    applyState(state);
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(() => { if (!document.hidden) refreshState(); }, 5000);
+    applyState(state, { reconnect: true });
+    pollFailures = 0;
+    schedulePoll();
     ui.notice(state.room.status === 'lobby' ? '已加入場次，等待老師開始。' : '已回到本組的冒險進度。');
   }
 
@@ -209,6 +294,9 @@
     const changedStage = remote && remote.room.stage !== state.room.stage;
     const changedGroup = remote?.group?.id !== state.group?.id;
     const justEnded = remote?.room.status !== 'ended' && state.room.status === 'ended';
+    if (tollInProgress && (state.room.status !== 'active' || state.pending?.tollReceipt?.id !== tollInProgress)) {
+      tollInProgress = ''; globalThis.NABoardToll?.clear();
+    }
     if (changedStage || changedGroup) {
       globalThis.NAPropertyUI?.hideDecision();
       if (remote) globalThis.NASound?.stopAll();
@@ -218,6 +306,9 @@
       $('overlay').hidden = true; $('garage').hidden = true;
     }
     if (justEnded && animating) { session++; animating = false; }
+    const hit = state.lastCardHit;
+    const newHit = hit && !options.reconnect && remote && !changedGroup && !changedStage && remote.player.id === state.player.id &&
+      remote.room.id === state.room.id && remote.lastCardHit?.id !== hit.id;
     remote = state; connected = true; connectionError = '';
     if (justEnded) globalThis.NASound?.stopAll();
     if (state.room.status === 'ended' && isIndividual()) { heldFeedback = null; dismissedFeedback = state.lastAnswer?.turnId || ''; }
@@ -225,28 +316,79 @@
     selectedDice = Math.min(selectedDice, window.NAClassroom.VEHICLES.find(v => v.id === (assetOwner(state).vehicle || 'scooter')).maxDice);
     const holdingEvent = ['question', 'property'].includes(state.pending?.status) && viewKey === questionViewKey(state.pending) + ':event';
     ui.applyOnline(state, !animating && !options.keepPosition && !holdingEvent, selectedDice);
+    globalThis.NAClassroomScene?.setRound(state.group?.sceneRound);
     if (state.room.status !== 'active' || !myTurn() || state.pending) $('garage').hidden = true;
     sync();
-    if (!animating && !options.deferView) { render(); reconcileView(); }
+    if (!animating && !options.deferView) { render(); reconcileView(); showMissedTolls(state); }
+    if (newHit && state.room.status === 'active' && !document.hidden) {
+      ui.notice(hit.title + '｜' + hit.detail);
+      globalThis.NASound?.play('negativeCard', { character: hit.character, key: 'card:' + hit.id });
+    }
     return true;
   }
 
-  async function refreshState() {
-    if (!credential || polling || mutation) return;
-    polling = true;
-    const token = credential.token;
-    try {
-      const result = await api('/api/student/state');
-      if (credential?.token === token) applyState(result.state);
-    } catch (error) {
-      if (credential?.token !== token) return;
-      connected = false;
-      connectionError = error.status === 401 ? '加入憑證已失效，請離開後向老師取得換機碼。' : error.message;
-      sync();
-    } finally { polling = false; }
+  function currentView(state) {
+    const { room, group } = state;
+    const revision = room.status === 'lobby' || !group ? room.revision : `${group.id}:${group.revision}`;
+    return `${room.stage}:${room.status}:${revision}`;
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && active()) refreshState(); });
-  window.addEventListener('online', () => { if (active()) refreshState(); });
+
+  function pollDelay(state, failures, random = Math.random()) {
+    if (failures) return Math.min(2000 * 2 ** (failures - 1), 16000) + random * 500;
+    const { room, group, player, pending } = state;
+    if (room.status === 'ended') return 15000 + random * 2000;
+    if (room.status !== 'active' || !group?.activePlayerId || group.activePlayerId === player.id) return 4400 + random * 1000;
+    const next = group.turnIndex + 1;
+    const nextId = group.turnPolicy === 'two-rounds' && next >= group.totalTurns ? null : group.memberIds[next % group.memberIds.length];
+    if (nextId !== player.id) return 7400 + random * 1200;
+    // Only the incoming seat checks frequently, while an answer can advance the turn.
+    const roomScale = Math.max(1, (room.actualGroupCount ?? 1) / 8);
+    const delay = ['question', 'revision'].includes(pending?.status) ? 700 + random * 75 : 1200 + random * 130;
+    return delay * roomScale;
+  }
+
+  function stopPolling() {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+
+  function schedulePoll() {
+    stopPolling();
+    if (!active() || document.hidden || pollFailures === Infinity) return;
+    pollTimer = setTimeout(() => refreshState({ background: true }), pollDelay(remote, pollFailures));
+  }
+
+  async function refreshState({ background = false, scheduleOnly = false } = {}) {
+    if (!active() || polling) return;
+    if (mutation || scheduleOnly || (background && document.hidden)) { schedulePoll(); return; }
+    const path = '/api/student/state' + (background ? '?view=' + encodeURIComponent(currentView(remote)) : '');
+    stopPolling();
+    polling = true;
+    const current = credential;
+    const { result, error } = await api(path).then(result => ({ result }), error => ({ error }));
+    polling = false;
+    try {
+      if (credential !== current || mutation) return;
+      if (error) {
+        const message = error.status === 401 ? '加入憑證已失效，請離開後向老師取得換機碼。' : error.message;
+        const statusChanged = connected || connectionError !== message;
+        connected = false;
+        pollFailures = error.status === 401 ? Infinity : Math.min(4, pollFailures + 1);
+        connectionError = message;
+        if (statusChanged) sync();
+        return;
+      }
+      pollFailures = 0;
+      if (result.unchanged) {
+        const statusChanged = !connected;
+        connected = true;
+        connectionError = '';
+        if (statusChanged) sync();
+      } else applyState(result.state);
+    } finally { schedulePoll(); }
+  }
+  document.addEventListener('visibilitychange', () => document.hidden ? stopPolling() : refreshState({ background: true }));
+  window.addEventListener('online', () => refreshState());
   window.addEventListener('offline', () => { if (active()) { connected = false; sync(); } });
 
   function seatOf(id) { return remote?.group?.members.find(p => p.id === id)?.seat; }
@@ -299,7 +441,7 @@
     (team?.members || []).forEach(p => {
       const item = make('li', p.id === team.activePlayerId && remote.room.status !== 'lobby' ? 'currentMember' : '');
       if (personal) {
-        const swatch = make('span', 'playerSwatch'); swatch.style.backgroundColor = ui.playerColor(p.seat); swatch.setAttribute('aria-hidden', 'true'); item.append(swatch);
+        const swatch = make('span', 'playerSwatch'); swatch.style.backgroundColor = ui.playerColor(p.seat, p.id, remote); swatch.setAttribute('aria-hidden', 'true'); item.append(swatch);
       }
       item.append(make('span', 'memberSeat', `${seatLabel(p.seat)}${p.id === player.id ? '（你）' : ''}`));
       const details = personal
@@ -406,9 +548,10 @@
     const rolled = faces.reduce((sum, face) => sum + face, 0);
     const movement = pending.status === 'ability' ? ' · 等待選擇路線'
       : steps < 0 ? ` · 後退 ${Math.abs(steps)} 格` : steps !== rolled ? ` · 前進 ${steps} 格` : '';
-    $('result').textContent = who + faces.join(' ＋ ') + ` ＝ ${rolled}` + movement;
+    const weather = pending.blizzard ? ' · 北極暴風雪' : '';
+    $('result').textContent = who + faces.join(' ＋ ') + ` ＝ ${rolled}` + movement + weather;
     $('result').style.display = 'block';
-    $('classDice').setAttribute('aria-label', `骰出 ${faces.join('、')} 點，合計 ${rolled} 點${movement}`);
+    $('classDice').setAttribute('aria-label', `骰出 ${faces.join('、')} 點，合計 ${rolled} 點${movement}${weather}`);
   }
 
   function clearDisplayedQuestion() {
@@ -475,9 +618,10 @@
     globalThis.NAPropertyUI?.hideDecision();
     const toll = pending.tollReceipt;
     const note = [
+      pending.lapBonus ? seatLabel(pending.seat) + '完成一圈，起點獎勵 ＋' + pending.lapBonus + ' 幣' : '',
       pending.event ? `${pending.event.title}｜${pending.event.detail}` : '',
       toll?.sales?.length ? '銀行回收 ' + toll.sales.map(item => (names[item.tileIndex] || '') + item.label + ' ＋' + item.amount + ' 幣').join('、') : '',
-      toll?.waived ? seatLabel(pending.seat) + '使用免繳通行券，本次免付過路費' : toll ? `${seatLabel(pending.seat)}支付 ${toll.amount} 幣過路費${toll.amount < toll.required ? '（以現有現金支付）' : ''}` : '',
+      toll?.waived ? seatLabel(pending.seat) + '使用免繳通行券，本次免付過路費' : toll ? `${seatLabel(pending.seat)}支付 ${toll.amount} 幣過路費給 ${seatLabel(toll.payeeSeat)}${toll.amount < toll.required ? '（以現有現金支付）' : ''}` : '',
       pending.landLocked ? '完成自己的第一圈後才可買地' : ''
     ].filter(Boolean).join(' · ');
     showQuestion(pending.question, note);
@@ -610,7 +754,9 @@
     if (!offer || !globalThis.NAPropertyUI) { ui.notice('土地資料尚未完整同步，請重新連線。'); return; }
     if (!myTurn()) { globalThis.NAPropertyUI.hideDecision(); sync(); return; }
     globalThis.NAPropertyUI.showDecision({ key: viewKey, title: offer.name || names[offer.tileIndex], offer,
+      palette: remote.room.cardEdition === 158 ? globalThis.NAPropertyUI.paletteFor(remote.group?.members, remote.player.id) : null,
       coins: remote.player.coins, canObserve: true, canAct: mayAct(),
+      message: pending.lapBonus ? '完成一圈，起點獎勵 ＋' + pending.lapBonus + ' 幣已入帳' : '',
       onAction(action) {
         if (!mayAct() || remote.pending?.id !== pending.id || remote.pending.status !== 'property') return;
         return mutate('/api/student/property', { turnId: pending.id, action }, result => {
@@ -623,16 +769,46 @@
     });
     sync();
   }
+  function playLandingToll(pending) {
+    const receipt = pending.tollReceipt;
+    if (!receipt?.id || !remote.group?.sceneRound || remote.room.status !== 'active' || document.hidden || !globalThis.NABoardToll) return false;
+    if (tollInProgress === receipt.id) return true;
+    if (seenTolls.has(receipt.id)) return false;
+    rememberToll(receipt.id);
+    tollInProgress = receipt.id;
+    viewKey = '';
+    $('overlay').hidden = true;
+    globalThis.NABoardToll.show(receipt, pending.seat, ui, () => playTransaction(receipt)).finally(() => {
+      if (tollInProgress !== receipt.id) return;
+      tollInProgress = '';
+      reconcileView();
+    }).catch(() => { /* A local effect failure cannot prevent the question. */ });
+    return true;
+  }
+  function rememberToll(id) {
+    seenTolls.add(id);
+    if (seenTolls.size > 32) seenTolls.delete(seenTolls.values().next().value);
+  }
+  function showMissedTolls(state) {
+    if (!state.recentTolls?.length || state.room.status !== 'active' || document.hidden) return;
+    const receipts = state.recentTolls.filter(receipt => receipt.id !== state.pending?.tollReceipt?.id && !seenTolls.has(receipt.id));
+    if (!receipts.length) return;
+    // Extend the turn or open a modal only for a live landing. A late receiver
+    // still sees the full transfer, even if several answers came between polls.
+    for (const receipt of receipts) rememberToll(receipt.id);
+    ui.notice(receipts.map(receipt => `${seatLabel(receipt.payerSeat)} → 你（${seatLabel(receipt.payeeSeat)}）＋${receipt.amount} 幣`).join(' · '));
+  }
   function presentLanding(pending, receipt) {
     if (!pending) return;
-    playTransaction(receipt);
+    if (playLandingToll(pending)) return;
+    if (!remote.group?.sceneRound || receipt?.type !== 'toll') playTransaction(receipt);
     if (pending.status === 'property') presentProperty(pending);
     else presentQuestion(pending);
   }
   function presentEvent(pending, receipt) {
     clearDisplayedQuestion(); hideAbilityPrompt();
     const event = pending.event || { type: 'chance', title: '選擇目的地', detail: '和組員討論要去哪裡。' };
-    const inner = eventCard(event.type, { label: event.title, detail: event.detail, icon: event.type === 'chance' ? '?' : '◇' });
+    const inner = eventCard(event.type, { label: event.title, detail: (pending.lapBonus && pending.fromPos + pending.movementSteps >= 32 ? '起點獎勵 ＋' + pending.lapBonus + ' 幣｜' : '') + event.detail, icon: event.type === 'chance' ? '?' : '◇' });
     inner.animate([{ transform: 'rotateY(0deg) scale(.95)' }, { transform: 'rotateY(90deg) scale(1.04)', offset: .5 }, { transform: 'rotateY(180deg) scale(1)' }], {
       duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 620,
       fill: 'forwards', easing: 'ease-in-out'
@@ -682,6 +858,7 @@
       } else {
         const questionKey = questionViewKey(pending);
         if (viewKey !== questionKey && viewKey !== questionKey + ':event') {
+          if (playLandingToll(pending)) return;
           const revised = displayedQuestionTurnId === pending.id && displayedQuestionRevision !== pending.questionRevision;
           presentQuestion(pending);
           if (revised) ui.notice('題目內容已更新，請重新閱讀後再選答案。');
@@ -716,9 +893,11 @@
     if (!mayAct() && !requestRetry) { ui.notice(turnText()); return; }
     mutation = true; requestRetry = null; sync();
     const token = credential.token;
+    let receivedState = false;
     try {
       const result = await api(path, { body: { ...fields, requestId } });
       if (credential?.token !== token) return;
+      receivedState = true;
       connected = true;
       const accepted = applyState(result.state, { deferView: !!onSuccess, keepPosition: !!onSuccess });
       if (onSuccess && accepted) await onSuccess(result);
@@ -735,7 +914,7 @@
       answered = false;
     } finally {
       mutation = false; sync();
-      if (active() && connected) refreshState();
+      if (active() && connected) refreshState({ scheduleOnly: receivedState });
     }
   }
   $('refreshClass').onclick = async () => {
@@ -750,7 +929,7 @@
     animating = true; busy = true; phase = 'moving';
     const stamp = session;
     pos = pending.fromPos;
-    ui.applyOnline(remote, false, selectedDice); sync(); render();
+    stageMovement(pending);
     $('overlay').hidden = true; $('result').style.display = 'none';
     if (!await animateDiceFaces(pending, stamp)) return;
     restoreDiceResult(pending);
@@ -760,7 +939,38 @@
     if (!await ui.travel(Number.isInteger(pending.movementSteps) ? pending.movementSteps : pending.total, stamp)) return;
     animating = false;
     if (!active() || remote.room.status === 'ended' || remote.pending?.id !== pending.id) { reconcileView(); return; }
-    if (remote.pending.event) presentEvent(remote.pending, receipt); else presentLanding(remote.pending, receipt);
+    await finishMovement(remote.pending, receipt, stamp);
+  }
+  function stageMovement(pending) {
+    const event = pending.event;
+    let state = remote;
+    if (event?.targetStep) {
+      // The response already contains the final positions. Keep the other
+      // pawn at its old location until the drawer reaches the card square.
+      const members = remote.group.members.map(p => p.seat === event.targetSeat ? { ...p, pos: event.fromPos } : p);
+      state = { ...remote, group: { ...remote.group, members } };
+    }
+    ui.applyOnline(state, false, selectedDice); sync(); render();
+  }
+  async function finishMovement(pending, receipt, stamp) {
+    const event = pending.event;
+    if (!event) return presentLanding(pending, receipt);
+    if (event.negative || event.step < 0) {
+      globalThis.NASound?.play('negativeCard', {
+        character: event.targetCharacter ?? assetOwner(remote).character, key: 'card:' + pending.id
+      });
+    }
+    if (event.step < 0 || event.targetStep < 0) {
+      ui.notice(event.title + '｜' + event.detail);
+      if (event.targetStep < 0) {
+        animating = true;
+        ui.applyOnline(remote, false, selectedDice);
+        await ui.retreatOther(event, stamp);
+        if (stamp === session) animating = false;
+      } else await travelEvent(pending);
+      if (stamp !== session || !active() || remote.pending?.id !== pending.id || remote.room.status === 'ended') return;
+    }
+    presentEvent(remote.pending, receipt);
   }
   async function animateDiceFaces(pending, stamp, dieIndex = null) {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -796,12 +1006,12 @@
     if (!pending || !active()) return;
     const stamp = session;
     animating = true; busy = true; phase = 'moving'; pos = pending.fromPos;
-    ui.applyOnline(remote, false, selectedDice); sync(); render();
+    stageMovement(pending);
     $('overlay').hidden = true; restoreDiceResult(pending);
     if (!await ui.travel(Number.isInteger(pending.movementSteps) ? pending.movementSteps : pending.total, stamp)) return;
     animating = false;
     if (!active() || remote.room.status === 'ended' || remote.pending?.id !== pending.id) { reconcileView(); return; }
-    if (remote.pending.event) presentEvent(remote.pending, receipt); else presentLanding(remote.pending, receipt);
+    await finishMovement(remote.pending, receipt, stamp);
   }
   async function travelEvent(pending) {
     if (!pending || !active() || remote.room.status === 'ended' || pending.finalPos === null || pos === pending.finalPos) return;
@@ -861,13 +1071,26 @@
     if (!active() || mutation || animating) return;
     if (remote.room.status !== 'ended' && !confirm('離開這個場次？進度會留在場次中；同組仍會等到當值同學完成操作。')) return;
     globalThis.NAPropertyUI?.hideDecision();
+    tollInProgress = ''; globalThis.NABoardToll?.clear();
+    globalThis.NAClassroomScene?.setRound(null);
     globalThis.NASound?.stopAll(); globalThis.NAFeedback?.clearResults();
-    session++; if (pollTimer) clearInterval(pollTimer); pollTimer = null;
+    session++; stopPolling();
+    const ended = remote.room.status === 'ended';
+    if (ended) {
+      try {
+        const recent = JSON.parse(localStorage.getItem(resumeKey));
+        if (recent?.code === credential.code && recent.seat === credential.seat) localStorage.setItem(resumeKey, 'null');
+      } catch { /* The server still holds the summary. */ }
+    }
     clearActiveCredential(); remote = null; heldFeedback = null; viewKey = ''; requestRetry = null;
     clearDisplayedQuestion();
     document.body.classList.remove('onlineClassroom'); $('teamPanel').hidden = true; $('teamQuestionNotice').hidden = true;
     hideAbilityPrompt(); $('personalAbility').hidden = true;
-    base.resetGame(false); ui.notice('已離開。用相同房號及座號可以回到原組別。');
+    $('roomCode').value = '';
+    $('resumeClassroomStatus').textContent = '';
+    roomInfo = null; recoverySeat = 0;
+    base.resetGame(false);
+    ui.notice(ended ? '已離開場次。' : '進度已保留。點「繼續上一場」即可回到原組別。');
   }
   $('finishClass').onclick = () => active() ? leaveRoom() : base.finish();
   $('nextPlayer').onclick = () => active() ? leaveRoom() : base.nextPlayer();
@@ -898,10 +1121,9 @@
     let saved = null;
     try { saved = JSON.parse(sessionStorage.getItem(sessionKey)); } catch { /* Fresh tab. */ }
     if (saved?.token && saved?.code && (!code || code === saved.code)) {
-      credential = saved;
       $('modeClass').click(); $('roomCode').value = saved.code;
-      try { const result = await api('/api/student/state'); connectState(result.state); return; }
-      catch (error) { clearActiveCredential(); $('roomInfo').textContent = error.message; }
+      await resumeClassroom({ ...saved, token: readSaved(saved.code, saved.seat) || saved.token });
+      return;
     }
     if (code) { $('modeClass').click(); $('roomCode').value = code; await lookupRoom(); }
     else renderReg();

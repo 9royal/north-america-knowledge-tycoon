@@ -42,6 +42,7 @@ function drawRecessBonus(kind){
 }
 
 let ground=document.createElement('canvas');ground.width=1280;ground.height=720;let groundReady=false;
+if (land[0]) land[0].onload = () => { groundReady = false; if (!busy) render(); };
 // Decorative ocean stays behind the original terrain, tiles and game pieces.
 const oceanBackground=new Image();
 oceanBackground.onload=oceanBackground.onerror=()=>{
@@ -63,7 +64,7 @@ function terrain(){
  const im=land[0]; if(im.complete&&im.naturalWidth){let w=820,h=w*im.naturalHeight/im.naturalWidth;g.drawImage(im,640-w/2,568-h,w,h)}
  ground.getContext('2d').drawImage(c,0,0);groundReady=true;
 }
-function render(x=coords[pos][0]+.5,y=coords[pos][1]+.5,hop=0){if(!groundReady)terrain();g.clearRect(0,0,1280,720);g.drawImage(ground,0,0);
+function render(x=coords[pos][0]+.5,y=coords[pos][1]+.5,hop=0){const dirty=!groundReady;if(dirty)terrain();g.clearRect(0,0,1280,720);if(!globalThis.NAClassroomScene?.drawGround(ground,dirty))g.drawImage(ground,0,0);
 const tiles=coords.map((a,i)=>({x:a[0],y:a[1],i})).sort((a,b)=>a.x+a.y-b.x-b.y);
 for(const t of tiles){let special=[5,21].includes(t.i)?'chance':[13,29].includes(t.i)?'fate':[0,8,16,24].includes(t.i)?'corner':'';let active=t.i===pos;const z=active?9:4;const fill=special==='chance'?'#ec8137':special==='fate'?'#3d8bc4':special==='corner'?'#4e9566':'#ffe9be';block(t.x+.025,t.y+.025,.95,.95,z,-5,fill,'#b78652','#966638');let [px,py]=P(t.x+.5,t.y+.5,z);if(active){poly([P(t.x+.05,t.y+.05,z+.3),P(t.x+.95,t.y+.05,z+.3),P(t.x+.95,t.y+.95,z+.3),P(t.x+.05,t.y+.95,z+.3)],'rgba(255,220,57,.28)','#fff455',3)}const col=special?'#ffffff':'#493929';text(t.i===0?'GO':String(t.i).padStart(2,'0'),px,py-11,12,col,800);text(names[t.i],px,py+7,names[t.i].length>4?12:14,col,800)}
 if(window.NAVehicleUI?.drawPlayers(g,P,coords,{x,y,hop}))return;const [px,py]=P(x,y,10);if(window.NAVehicleUI?.drawVehicle(g,character,px,py,hop))return;g.fillStyle='rgba(30,48,24,.25)';g.beginPath();g.ellipse(px,py+2,23*(1-hop/100),9*(1-hop/100),0,0,Math.PI*2);g.fill();const im=imgs[character][dir];if(im.complete&&im.naturalWidth){let h=69,w=h*im.width/im.height;g.save();g.translate(px,py-hop);g.fillStyle=colors[character];g.beginPath();g.ellipse(0,1,25,12,0,0,Math.PI*2);g.fill();g.strokeStyle='rgba(55,49,34,.5)';g.lineWidth=1.4;g.stroke();g.fillStyle='rgba(255,255,255,.23)';g.beginPath();g.ellipse(0,-4,23,8,0,0,Math.PI*2);g.fill();g.drawImage(im,-w/2,-h-3,w,h);g.restore()}}
@@ -162,6 +163,14 @@ const RECESS_BONUS_CARD=Object.freeze({label:'多挑戰一題',detail:'完成兩
 let usedChance=new Set(),usedFate=new Set();function drawEvent(deck,used){let opts=deck.filter(e=>!used.has(e.label));if(!opts.length){used.clear();opts=deck}let ev=pick(opts);used.add(ev.label);return ev}
 async function onArrival(stamp){if(session!==stamp)return;let isChance=pos===5||pos===21,isFate=pos===13||pos===29;if(!isChance&&!isFate){showQuestion(chooseQuestion(pos===0?null:pos),pos===0?'起點｜隨機閱讀挑戰':'');return}
  const extra=drawRecessBonus(isChance?'chance':'fate');const ev=extra?RECESS_BONUS_CARD:isChance?drawEvent(CHANCE,usedChance):drawEvent(FATE,usedFate),note=(isChance?'機會':'命運')+'｜'+ev.label+'：'+ev.detail;const inner=eventCard(isChance?'chance':'fate',ev);await wait(220);if(stamp!==session)return;let anim=inner.animate([{transform:'rotateY(0deg) scale(.95)'},{transform:'rotateY(90deg) scale(1.05)',offset:.5},{transform:'rotateY(180deg) scale(1)'}],{duration:620,fill:'forwards',easing:'ease-in-out'});await anim.finished.catch(()=>{});if(stamp!==session)return;
+ if(ev.step<0){
+   globalThis.NASound?.play('negativeCard',{character,key:'card:local:'+stamp+':'+round});
+   phase='moving';$('overlay').hidden=true;$('cardFlip').hidden=true;
+   const vehicles=globalThis.NAVehicleControls;
+   const arrived=vehicles?.isClass()?await vehicles.travel(ev.step,stamp,'event'):await moveSteps(ev.step,stamp);
+   if(arrived&&session===stamp)showQuestion(chooseQuestion(special.has(pos)?null:pos),note);
+   return;
+ }
  let dests=isChance&&ev.choice?shuffle(knowledge).slice(0,3):[isChance&&ev.targets?pick(ev.targets):null];for(const dest of dests){let btn=document.createElement('button');btn.textContent=ev.bonus?'繼續挑戰':isChance?(ev.choice?names[dest]:'出發！'):'開始閱讀挑戰';btn.onclick=async()=>{if(phase!=='event'||session!==stamp)return;phase='moving';$('overlay').hidden=true;$('cardFlip').hidden=true;if(ev.bonus){showQuestion(chooseQuestion(),note);return}if(!isChance){showQuestion(chooseFate(ev.kind),note);return}const vehicles=globalThis.NAVehicleControls;if(vehicles?.isClass()){const arrived=dest!==null?await vehicles.travelTo(dest,stamp):await vehicles.travel(ev.step,stamp,'event');if(!arrived||session!==stamp)return;}else if(dest!==null){let start=coords[pos],target=coords[dest]; // animated flight arc instead of instant teleport
  dir=target[0]>start[0]?0:1;await new Promise(resolve=>{let t0=performance.now();function fly(now){if(session!==stamp){resolve();return}let t=Math.min(1,(now-t0)/640);render(start[0]+.5+(target[0]-start[0])*t,start[1]+.5+(target[1]-start[1])*t,Math.sin(Math.PI*t)*78);if(t<1)requestAnimationFrame(fly);else resolve()}requestAnimationFrame(fly)});if(session!==stamp)return;pos=dest;globalThis.NASound?.play('step');render();sync()}else if(!await moveSteps(ev.step,stamp))return;showQuestion(chooseQuestion(special.has(pos)?null:pos),note)};$('eventChoice').append(btn)}
 globalThis.NAStudentInterface?.refreshQuestion();

@@ -46,9 +46,19 @@ export function countAbilityUse(player, turn) {
   player.abilityUses = abilityFields(player).abilityUses + 1;
 }
 
+export function blizzardMovement(steps) {
+  return Math.sign(steps) * Math.max(1, Math.abs(steps) - 2);
+}
+
 export function movementOptions(turn) {
   const faces = turn.faces.slice(), total = faces.reduce((sum, value) => sum + value, 0);
-  const option = (id, label, steps, resultFaces = faces) => ({ id, label, steps, position: mod(turn.fromPos + steps), faces: resultFaces.slice() });
+  const option = (id, label, steps, resultFaces = faces) => {
+    if (turn.blizzard) {
+      steps = blizzardMovement(steps);
+      label += `（暴風雪後${steps < 0 ? '後退' : '前進'} ${Math.abs(steps)} 格）`;
+    }
+    return { id, label, steps, position: mod(turn.fromPos + steps), faces: resultFaces.slice() };
+  };
   switch (turn.ability.id) {
     case 'tom': {
       const options = [option('original', '保留原點數', total)];

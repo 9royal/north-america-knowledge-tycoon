@@ -1,0 +1,87 @@
+.classroomScenery, .sceneControls { display: none; }
+.sceneEnabled .classroomScenery { position: absolute; inset: 0; display: block; overflow: hidden; isolation: isolate; pointer-events: none; }
+.sceneEnabled #board { position: relative; }
+.sceneGround, .sceneSeason, .sceneNight { position: absolute; inset: 0; }
+.sceneSeason { background: #ffe7a0; opacity: .07; transition: background-color 1.8s, opacity 1.8s; }
+.sceneNight { background: #14204d; opacity: 0; transition: opacity 1.8s ease; }
+[data-season="1"] .sceneSeason { background: #ffeca3; opacity: .16; }
+[data-season="2"] .sceneSeason { background: #d26a34; opacity: .24; }
+[data-season="3"] .sceneSeason { background: #dcefff; opacity: .28; }
+[data-light="night"] .sceneNight { opacity: .40; }
+.sceneIsland { position: absolute; left: 17.96875%; top: 14.4468%; width: 64.0625%; height: 64.4398%; }
+.sceneSnow, .sceneWindows { position: absolute; inset: 0; opacity: 0; transition: opacity 1.8s; }
+.sceneSnow { clip-path: polygon(18% 33%, 28% 23%, 36% 26%, 49% 10%, 52% 4%, 61% 10%, 68% 15%, 66% 25%, 54% 27%, 44% 34%, 37% 28%, 29% 38%); background: #eef8ff; }
+[data-season="3"] .sceneSnow { opacity: .30; }
+.sceneWindows { background: radial-gradient(ellipse .65% .85% at 70.2% 23.2%, #fff4ae 60%, transparent), radial-gradient(ellipse .65% .85% at 72.7% 25.8%, #ffe9a3 60%, transparent), radial-gradient(ellipse .65% .85% at 77.7% 27.4%, #fff4ae 60%, transparent); }
+[data-light="night"] .sceneWindows { opacity: .94; z-index: 1; }
+.sceneEnabled .sceneControls { position: absolute; z-index: 2; left: 1%; bottom: 1.5%; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.sceneRound, .sceneMotion { padding: 5px 7px; border-radius: 7px; color: #fff5d7; background: #173f55; font: 700 clamp(10px, 1.2vw, 14px)/1.2 system-ui, sans-serif; }
+.sceneMotion { border: 1px solid #d1eaea; }
+.sceneMotion:focus-visible { outline: 2px solid white; }
+.scenePatch { position:absolute; overflow:hidden;
+  /* A solid interior covers the original silhouette, with feathered water at the edge. */
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 12% 88%,transparent),linear-gradient(transparent,#000 14% 86%,transparent);
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(90deg,transparent,#000 12% 88%,transparent),linear-gradient(transparent,#000 14% 86%,transparent);
+  mask-composite:intersect;
+}
+.sceneTexture { position:relative; width:100%; height:100%; background-repeat:no-repeat; transform-origin:50% 67%; animation:sceneBob 4.1s ease-in-out infinite; }
+.scenePatch-boat .sceneTexture { animation-duration:3.5s; }
+.scenePatch-sailboat .sceneTexture { animation:sceneSail 5.4s ease-in-out infinite; }
+.scenePatch-dolphins .sceneTexture { animation:sceneSurface 4.6s ease-in-out infinite; }
+.scenePatch-wave { mask-image:radial-gradient(ellipse closest-side,#000 46%,transparent); }
+.scenePatch-wave .sceneTexture { animation:sceneWave 3.6s ease-in-out infinite; }
+.scenePatch-sheep .sceneTexture,.scenePatch-sheepSecond .sceneTexture { transform-origin:70% 65%; animation:sceneGraze 4.4s ease-in-out infinite; }
+.scenePatch-sheepSecond .sceneTexture { animation-duration:5.7s; }
+.scenePatch-steam { mask-image:radial-gradient(ellipse closest-side,#000 45%,transparent); }
+.scenePatch-steam .sceneTexture { animation:sceneSteam 3.7s ease-out infinite; }
+.sceneDrop { position:absolute; left:62%; top:32%; width:1.6%; height:3.3%; background:#e7fcff; border-radius:60%; box-shadow:0 0 3px #a1fcff; animation:sceneSpray 3.3s ease-out infinite; }
+.sceneCurrent { position:absolute; fill:none; stroke:#f2ffff; stroke-width:3.2; stroke-linecap:round; stroke-dasharray:13 16 4 23; opacity:.9; }
+.sceneCurrent path { animation:sceneFlow 1.15s linear infinite; }
+.sceneCurrent-river path:nth-child(2) { stroke:#7ceeff; stroke-width:2.2; animation-duration:1.55s; }
+.sceneCurrent-falls { stroke-width:4.6; stroke-dasharray:12 9 2 5; }
+.sceneCurrent-falls path { animation-duration:.66s; }
+.sceneCurrent-foam path { animation-duration:2.3s; }
+.sceneCurrent-lake path { animation-duration:3.9s; opacity:.6; }
+.sceneRipple { position:absolute; border:clamp(1px,.16vw,2px) solid #ecffff; border-radius:50%; animation:sceneSpread 1.8s ease-out infinite; }
+@keyframes sceneFlow { to { stroke-dashoffset:-56; } }
+@keyframes sceneSpread { from { transform:translate(-50%,-50%) scale(.2); opacity:1 } to { transform:translate(-50%,-50%) scale(1.18); opacity:0 } }
+@keyframes sceneSpray {
+  0%,52%,100% { transform:translate(0,0); opacity:0; }
+  59% { opacity:1; } 73% { transform:translate(var(--drift),-735%); opacity:.95; }
+  94% { transform:translate(calc(var(--drift) * 1.45),-15%); opacity:0; }
+}
+@keyframes sceneBob {
+  0%,100% { transform:translate(-1%,2.5%) rotate(-1.7deg); }
+  48% { transform:translate(1.2%,-3.4%) rotate(2.2deg); }
+  74% { transform:translate(.2%,-.3%) rotate(.7deg); }
+}
+@keyframes sceneSail {
+  0%,100% { transform:translate(1.6%,1.8%) rotate(2.6deg); }
+  45% { transform:translate(-1.5%,-2.4%) rotate(-3.2deg); }
+}
+@keyframes sceneSurface {
+  0%,100% { transform:translate(-1%,2%) rotate(1.5deg); }
+  34% { transform:translate(.7%,-5.6%) rotate(-3.3deg); }
+  63% { transform:translate(2.1%,1.7%) rotate(3.5deg); }
+  84% { transform:translate(.2%,.7%) rotate(.7deg); }
+}
+@keyframes sceneGraze {
+  0%,40%,100% { transform:rotate(2deg); }
+  15%,28%,69% { transform:translate(-2%,2%) rotate(-9deg); }
+  85% { transform:translate(1%,-2%) rotate(4deg); }
+}
+@keyframes sceneWave {
+  0%,100% { transform:translate(-9%,5%); }
+  47% { transform:translate(8%,-6%) scale(1.08); }
+}
+@keyframes sceneSteam {
+  from { transform:translate(3%,6%) scale(.89); opacity:0; }
+  33%,62% { opacity:1; }
+  to { transform:translate(-8%,-15%) scale(1.15); opacity:0; }
+}
+[data-motion="simple"] :is(.scenePatch,.sceneCurrent,.sceneRipple) { display:none; }
+[data-hidden-document="true"] * { animation-play-state:paused!important; }
+@media (prefers-reduced-motion:reduce) {
+  .sceneSeason,.sceneNight,.sceneSnow,.sceneWindows { transition:none; }
+}

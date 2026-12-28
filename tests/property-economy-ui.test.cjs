@@ -9,7 +9,8 @@ const section = (s,a,b) => { const i=s.indexOf(a),j=s.indexOf(b,i); assert.ok(i>
 const engineContext = vm.createContext({}); vm.runInContext(source('classroom-engine.js'), engineContext);
 const E=engineContext.NAClassroom, R=E.DEFAULT_RULES;
 const plain = value => JSON.parse(JSON.stringify(value));
-const start = () => E.recordTravel(E.createProgress('70101',0),35,3);
+// Isolate trading tests from movement income: the player has spent the first bonus.
+const start = () => ({...E.createProgress('70101',0),lapProgress:32,pos:3,lapRemainder:3,totalEarned:20});
 function earn(state,n) {for(let i=0;i<n;i++)state=E.award(state,'q'+i,true,R).state;return state;}
 
 test('local land, first house and extension spend actual coins and keep total assets consistent',()=>{
@@ -154,4 +155,24 @@ test('buy-and-equip is one vehicle sound and switching uses its own receipt with
   h.calls.at(-1).callback({replayed:true,transaction:receipt('vehicleEquip',{id:'receipt-2',vehicle:'scooter'})});
   h.calls.at(-1).callback({replayed:false,transaction:null});
   assert.equal(h.sounds.length,2);
+});
+
+test('local lap bonus survives storage, reverse crossings and a second full lap',()=>{
+  const map=new Map(), storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};
+  let s=E.createProgress('70101',0);
+  s=E.recordTravel(s,-1,31);
+  s=E.recordTravel(s,1,0);
+  assert.equal(s.coins,0);
+  s=E.recordTravel(E.recordTravel(s,16,16),16,0);
+  assert.equal(s.coins,20);
+  assert.equal(s.totalEarned,20);
+  s=E.recordTravel(s,-2,30);
+  assert.ok(E.writeProgress(s,storage).ok);
+  s=E.readProgress('70101',storage).state;
+  s=E.recordTravel(s,4,2);
+  assert.equal(s.coins,20);
+  s=E.recordTravel(E.recordTravel(s,15,17),17,2);
+  assert.equal(s.coins,40);
+  assert.equal(s.lapRemainder,2);
+  assert.equal(E.assetSummary(s).totalAssets,40);
 });
