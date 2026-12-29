@@ -439,6 +439,15 @@ function awardCoins(assets, player, question, reward) {
   assets.coins += reward; assets.totalEarned += reward;
   if (reward && !player.rewarded.includes(question.id)) player.rewarded.push(question.id);
 }
+function scoreFirstAnswer(room, player, assets, pending, question, optionIndex, ctx) {
+  const correct = optionIndex === question.correct_index, duplicateReward = correct && player.rewarded.includes(question.id), reward = correct && !duplicateReward ? room.rules.reward * (pending.multiplier || 1) : 0;
+  awardCoins(assets, player, question, reward);
+  player.totalAnswered++; player.answeredThisStage++; if (correct) { player.correctTotal++; player.correctThisStage++; }
+  const abilityTriggered = individualAssets(room) ? recordFirstAnswer(player, correct) : false;
+  if (!correct && pending.ability?.id === 'jo') countAbilityUse(player, pending);
+  const completedAnswer = { ...answerResult(question, pending, player, optionIndex, correct, reward, duplicateReward), abilityTriggered, correctStreakAfter: individualAssets(room) ? abilityFields(player).correctStreak : null, abilityReadyAfter: individualAssets(room) && player.abilityReady === true };
+  return { turnId: pending.id, sequence: pending.sequence, stage: room.stage, answeredAt: ctx.now(), coinsAfter: assets.coins, assetMode: individualAssets(room) ? 'individual' : 'shared', completed: true, answer: completedAnswer };
+}
 function finishTurn(group, answer) {
   group.lastAnswer = answer; group.pending = null; group.turnIndex++; group.revision++;
 }
@@ -568,20 +577,114 @@ async function addWatch(state, env, hash) {
       group.turnPolicy !== 'cyclic-one' || group.activePlayerId === player.id) return state;
   const view = room.stage + ':active:' + group.id + ':' + group.revision;
   const next = group.memberIds[(group.turnIndex + 1) % group.memberIds.length] === player.id;
-  const prefix = Math.floor(Date.now() / 60000) + '.' + Number(next);
+  const reading = next && ['question','revision'].includes(state.pending?.status);
+  const prefix = Math.floor(Date.now() / 60000) + '.' + (reading ? 2 : Number(next));
   state.watch = prefix + '.' + hex(await mac(env, 'watch:' + hash + ':' + view + ':' + prefix));
   return state;
 }
 async function watchTurn(request, env, hash, view) {
   const match = /^(\d+):active:(g\d+):(\d+)$/.exec(view);
-  const ticket = /^(\d+)\.([01])\.([0-9a-f]{64})$/.exec(request.headers.get('X-NA-Watch'));
+  const ticket = /^(\d+)\.([012])\.([0-9a-f]{64})$/.exec(request.headers.get('X-NA-Watch'));
   if (!env.turnCache || !match || !ticket) return 'off';
   const age = Math.floor(Date.now() / 60000) - Number(ticket[1]);
   if (age < 0 || age > 1) return 'expired';
   const prefix = ticket[1] + '.' + ticket[2];
   if (ticket[3] !== hex(await mac(env, 'watch:' + hash + ':' + view + ':' + prefix))) return 'expired';
   const key = await watchKey(request, env, hash, match[1], match[2]);
-  return waitForTurn(env.turnCache, key, Number(match[3]), ticket[2] === '1', request.signal);
+  return waitForTurn(env.turnCache, key, Number(match[3]), ticket[2] === '2' ? 'reading' : ticket[2] === '1', request.signal);
+}
+// Issue only the scoring inputs for the current seat. No solutions, history,
+// recovery data or credentials leave the server. The signature binds these
+// inputs to this player's token. The database still decides who can act.
+async function attachAnswerTicket(state, env, hash, room, player, ctx) {
+  const g = room.data.groups.find(group => group.id === player.groupId);
+  const t = g?.pending;
+  if (!attackRules(room) || !individualAssets(room) || room.status !== 'active' ||
+      t?.status !== 'question' || t.playerId !== player.id || activePlayerId(g) !== player.id ||
+      t.ability?.id === 'jo' || t.tollReceipt || t.propertyReceipt || !t.questionRevision) return state;
+  const { seat, character, coins, totalEarned, correctStreak, abilityReady, abilityTriggers,
+    totalAnswered, answeredThisStage, correctTotal, correctThisStage } = player;
+  const payload = JSON.stringify({
+    expires: ctx.now() + 300000, pi: room.data.players.indexOf(player), gi: room.data.groups.indexOf(g),
+    groupId: g.id, revision: g.revision, turnIndex: g.turnIndex, reward: room.rules.reward,
+    previouslyRewarded: player.rewarded.includes(t.questionId),
+    player: { seat, character, coins, totalEarned, correctStreak, abilityReady, abilityTriggers,
+      totalAnswered, answeredThisStage, correctTotal, correctThisStage },
+    turn: { id: t.id, stage: t.stage, sequence: t.sequence, questionRevision: t.questionRevision,
+      questionId: t.questionId, multiplier: t.multiplier, lapBonus: t.lapBonus, abilityUsed: t.abilityUsed,
+      ability: t.ability && {id:t.ability.id, name:t.ability.name} }
+  });
+  state.answerTicket = hex(await mac(env, 'answer-v1:' + hash + ':' + payload)) + '.' + payload;
+  return state;
+}
+
+// Append only the new history entry and deduplication record. Updating leaf
+// fields preserves concurrent heartbeats, recovery codes and all other seats.
+// The group revision covers movement, card effects, property and wallet changes.
+async function submitWithTicket(env, parts, hash, body, stamp, ticket, ctx, bank) {
+  if (typeof env.CLASSROOM_SECRET !== 'string' || env.CLASSROOM_SECRET.length < 32 ||
+      typeof ticket !== 'string' || ticket.length > 3000 || !/^[a-f0-9]{64}\./.test(ticket) ||
+      (body.attempt !== undefined && body.attempt !== 1)) return null;
+  const payload = ticket.slice(65);
+  const key = await crypto.subtle.importKey('raw', encoder.encode(env.CLASSROOM_SECRET),
+    {name:'HMAC',hash:'SHA-256'}, false, ['verify']);
+  const tag = Uint8Array.from(ticket.slice(0,64).match(/../g), v => parseInt(v,16));
+  if (!await crypto.subtle.verify('HMAC', key, tag, encoder.encode('answer-v1:' + hash + ':' + payload))) return null;
+  const proof = JSON.parse(payload), {player, turn} = proof;
+  if (proof.expires <= ctx.now() || turn.id !== body.turnId || turn.questionRevision !== body.questionRevision) return null;
+  const question = bank.find(q => q.id === turn.questionId);
+  if (!question || !integer(body.optionIndex, 0, question.options.length - 1) ||
+      await digest(JSON.stringify(question)) !== turn.questionRevision) return null;
+
+  player.id = parts.playerId;
+  player.rewarded = proof.previouslyRewarded ? [question.id] : [];
+  const history = scoreFirstAnswer({data:{assetMode:'individual'}, rules:{reward:proof.reward}},
+    player, player, turn, question, body.optionIndex, ctx);
+  const answer = history.answer;
+  const now = ctx.now(), entries = [];
+  remember(entries, body, 'answer', stamp, now);
+  const seatPath = seatPaths[proof.pi], groupPath = '$.groups[' + proof.gi + ']';
+  const scores = {};
+  for (const k of ['coins','totalEarned','correctStreak','abilityReady','abilityTriggers',
+    'totalAnswered','answeredThisStage','correctTotal','correctThisStage']) {
+    if (player[k] !== undefined) scores[k] = player[k];
+  }
+  // RETURNING supplies the committed public projection. No preliminary SELECT,
+  // no client-predicted turn and no second read for a successful answer.
+  const saved = await env.DB.prepare(`UPDATE classroom_rooms SET state_json = json_set(
+      state_json,
+      ?1, json_patch(json_remove(json_extract(state_json, ?1), CASE WHEN json_array_length(state_json, ?1 || '.mutations') >= 64
+        THEN '$.mutations[0]' ELSE '$.mutations[64]' END), json(?3)),
+      ?1 || '.lastSeen', max(?4, json_extract(state_json, ?1 || '.lastSeen')),
+      ?1 || '.history[#]', json(?5), ?1 || '.mutations[#]', json(?6),
+      ${answer.reward ? "?1 || '.rewarded[#]', ?18," : ""}
+      ?2 || '.pending', NULL, ?2 || '.lastAnswer', json(?7),
+      ?2 || '.revision', ?8 + 1, ?2 || '.turnIndex', ?9 + 1),
+      revision = revision + 1, updated_at = max(updated_at, ?4)
+    WHERE id = ?10 AND status = 'active' AND stage = ?11
+      AND json_extract(state_json, ?1 || '.id') = ?12
+      AND json_extract(state_json, ?1 || '.tokenHash') = ?13
+      AND instr(json_extract(state_json, ?1 || '.mutations'), ?14) = 0
+      AND json_extract(state_json, ?1 || '.groupId') = ?17
+      AND json_extract(state_json, ?2 || '.id') = ?17
+      AND json_extract(state_json, ?2 || '.revision') = ?8
+      AND json_extract(state_json, ?2 || '.turnIndex') = ?9
+      AND json_extract(state_json, ?2 || '.memberIds[' || CAST(?9 % json_array_length(state_json, ?2 || '.memberIds') AS INTEGER) || ']') = ?12
+      AND json_extract(state_json, ?2 || '.pending.stage') = ?11
+      AND json_extract(state_json, ?2 || '.pending.playerId') = ?12
+      AND json_extract(state_json, ?2 || '.pending.status') = 'question'
+      AND json_extract(state_json, ?2 || '.pending.id') = ?15
+      AND json_extract(state_json, ?2 || '.pending.questionRevision') = ?16
+    RETURNING id, code, title, class_id, capacity, status, stage, group_count, rules_json,
+      revision, created_at, updated_at, ${pruneSQL} AS state_json`)
+    .bind(seatPath, groupPath, JSON.stringify(scores), now, JSON.stringify(history), JSON.stringify(entries[0]),
+      JSON.stringify(answer), proof.revision, proof.turnIndex, parts.roomId, turn.stage, player.id, hash,
+      body.requestId, turn.id, turn.questionRevision, proof.groupId, ...(answer.reward ? [question.id] : [])).first();
+  if (!saved) return null;
+  const room = unpack(saved);
+  room[projection] = true;
+  room.data.questionSnapshots = { [turn.questionRevision]: question };
+  return {room, result:{playerId:player.id, answer}};
 }
 async function studentRequest(request, env, action, body, ctx, bank, knownView = null) {
   const token = bearer(request), parts = tokenParts(token), hash = await digest(token);
@@ -618,10 +721,16 @@ async function studentRequest(request, env, action, body, ctx, bank, knownView =
       const revision = room.status === 'lobby' || !group ? room.revision : `${group.id}:${group.revision}`;
       if (knownView === `${room.stage}:${room.status}:${revision}`) return reply({ ok: true, unchanged: true });
     }
-    return reply({ ok: true, state: await addWatch(stateFor(room, player, bank, ctx.now()), env, hash) });
+    const state = await addWatch(stateFor(room, player, bank, ctx.now()), env, hash);
+    return reply({ ok: true, state: await attachAnswerTicket(state, env, hash, room, player, ctx) });
   }
+  // A refreshed/expired ticket must not change the idempotency signature.
+  const ticket = action === 'answer' && body.answerTicket;
+  if (action === 'answer') delete body.answerTicket;
   const stamp = await signature(action, body);
-  const output = await transact(env.DB, parts.roomId, ctx, async room => {
+  const fast = ticket && request.headers.get('x-na-classroom-version') === '15'
+    ? await submitWithTicket(env, parts, hash, body, stamp, ticket, ctx, bank) : null;
+  const output = fast || await transact(env.DB, parts.roomId, ctx, async room => {
     const player = authenticatePlayer(room, parts, hash);
     requireClassroomClient(request, room);
     if (replay(player.mutations, body, action, stamp)) { const previous = action === 'answer' ? player.history.find(a => a.turnId === body.turnId) : null; return { readonly: true, replayed: true, playerId: player.id, answer: previous?.completed === false ? null : previous?.answer, transaction: player.mutations.find(entry => entry.id === body.requestId)?.transaction || null }; }
@@ -721,15 +830,10 @@ async function studentRequest(request, env, action, body, ctx, bank, knownView =
         finishTurn(group, completedAnswer);
       } else {
         if (body.attempt !== undefined && body.attempt !== 1) fail(400, 'invalid_attempt', '這一題尚未開啟修訂機會。');
-        const correct = body.optionIndex === question.correct_index, duplicateReward = correct && player.rewarded.includes(question.id), reward = correct && !duplicateReward ? room.rules.reward * (pending.multiplier || 1) : 0;
-        awardCoins(assets, player, question, reward);
-        player.totalAnswered++; player.answeredThisStage++; if (correct) { player.correctTotal++; player.correctThisStage++; }
-        const abilityTriggered = individualAssets(room) ? recordFirstAnswer(player, correct) : false;
-        if (!correct && pending.ability?.id === 'jo') countAbilityUse(player, pending);
-        completedAnswer = { ...answerResult(question, pending, player, body.optionIndex, correct, reward, duplicateReward), abilityTriggered, correctStreakAfter: individualAssets(room) ? abilityFields(player).correctStreak : null, abilityReadyAfter: individualAssets(room) && player.abilityReady === true };
-        const history = { turnId: pending.id, sequence: pending.sequence, stage: room.stage, answeredAt: ctx.now(), coinsAfter: assets.coins, assetMode: individualAssets(room) ? 'individual' : 'shared', completed: true, answer: completedAnswer };
+        const history = scoreFirstAnswer(room, player, assets, pending, question, body.optionIndex, ctx);
+        completedAnswer = history.answer;
         player.history.push(history);
-        if (!correct && pending.ability?.id === 'jo') {
+        if (!completedAnswer.correct && pending.ability?.id === 'jo') {
           pending.firstAttempt = { selectedIndex: body.optionIndex, selectedAnswer: question.options[body.optionIndex], answeredAt: ctx.now() };
           pending.status = 'revision'; pending.ability.phase = 'revision';
           history.completed = false; completedAnswer.finalized = false;
@@ -783,6 +887,7 @@ async function studentRequest(request, env, action, body, ctx, bank, knownView =
       .then(key => publishTurn(env.turnCache, key, group.revision)).catch(() => {}));
   }
   await addWatch(result.state, env, hash);
+  await attachAnswerTicket(result.state, env, hash, output.room, player, ctx);
   return json(result);
 }
 function csvCell(value) { let text = String(value ?? ''); if (/^[=+@\-\t\r]/.test(text)) text = "'" + text; return '"' + text.replaceAll('"', '""') + '"'; }

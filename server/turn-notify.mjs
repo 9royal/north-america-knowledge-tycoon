@@ -15,14 +15,17 @@ export async function waitForTurn(cache, key, revision, next, signal, sleep = ms
   // request is still open. Spend more of the same 37 probes late in that
   // wait. Total sleep is unchanged for observers (6552ms) and at least
   // the old 2496ms for the next seat. No extra timeout-driven DB reads.
+  // Keep reading watches open longer across long passages, without
+  // additional probes or another in-flight request for the same seat.
+  const reading = next === 'reading';
   const limit = 37;
-  const deadline = Date.now() + (next ? 2700 : 6700);
+  const deadline = Date.now() + (reading ? 3450 : next ? 2700 : 6700);
   try {
     for (let i = 0; i < limit && Date.now() < deadline; i++) {
       if (signal?.aborted) return 'cancelled';
       const hint = await cache.match(key);
       if (hint && Number(await hint.text()) > revision) return 'signal';
-      if (i + 1 < limit) await sleep(next ? 70 : i < 12 ? 350 : 98);
+      if (i + 1 < limit) await sleep(reading ? 90 : next ? 70 : i < 12 ? 350 : 98);
     }
     return 'timeout';
   } catch { return 'unavailable'; }

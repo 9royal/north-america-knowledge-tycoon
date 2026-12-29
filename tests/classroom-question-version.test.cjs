@@ -149,3 +149,14 @@ test('a 409 question_version_mismatch asks for page refresh and does not claim a
   assert.equal(h.context.answered, false);
   assert.equal(h.context.refreshes, 1);
 });
+
+test('the displayed first answer forwards its ticket, never the second attempt', async () => {
+  for(const status of ['question','revision']){
+    const h=harness();
+    h.context.remote.pending.status=status;
+    h.context.remote.answerTicket='test-only';
+    h.context.presentQuestion(h.context.remote.pending);
+    await h.context.answer(0);
+    assert.equal(h.calls[0].body.answerTicket,status==='question'?'test-only':undefined);
+  }
+});

@@ -31,7 +31,8 @@ async function fixture(t, { modern = false, edition = modern ? 157 : undefined, 
   t.after(() => DB.close());
   let values = [];
   const env = { DB, CLASSROOM_SECRET: 'property-tests-only-not-a-production-secret-2026' };
-  const options = { now: () => Date.parse('2026-12-17T06:00:00Z'), uuid: randomUUID, random: () => values.length ? values.shift() : 0 };
+  let now = Date.parse('2026-12-17T06:00:00Z');
+  const options = { now: () => now, uuid: randomUUID, random: () => values.length ? values.shift() : 0 };
   async function api(path, { method = 'GET', body, token, teacher, version = edition ? 15 : 14 } = {}) {
     const headers = new Headers({ 'X-NA-Classroom-Version': String(version) });
     if (body) headers.set('content-type', 'application/json');
@@ -77,7 +78,7 @@ async function fixture(t, { modern = false, edition = modern ? 157 : undefined, 
       optionIndex: correct ? question.correct_index : (question.correct_index + 1) % question.options.length
     }, { token: student.token }));
   }
-  return { DB, api, post, room, students, action, state, stored, edit, actor, roll, property, answer, random: v => { values = v.slice(); } };
+  return { DB, api, post, room, students, action, state, stored, edit, actor, roll, property, answer, advance:ms=>{now+=ms;}, random: v => { values = v.slice(); } };
 }
 
 test('economy rooms require v14; older individual rooms retain their rules and accept both supported clients', async t => {
@@ -967,4 +968,158 @@ test('authoritative 4–6 seat calendar switches day/night every two rounds, sea
   setRound(null);
   assert.equal(label.hidden,true);
   assert.equal(layer.dataset.season,undefined);
+});
+
+async function readingTurn(t) {
+  const f = await fixture(t, {edition:158, count:6, firstLap:true});
+  const actor = await f.actor(), {token} = actor;
+  const state = success(await f.roll(actor)).state;
+  const {answerTicket, pending} = state;
+  assert.ok(answerTicket);
+  assert.doesNotMatch(answerTicket, /correctIndex|correct_index|correctAnswer|explanation|tokenHash|recovery|history|mutations/);
+  const q = BANK.find(row => row.id === pending.question.id);
+  const body = {turnId:pending.id,questionRevision:pending.questionRevision,optionIndex:q.correct_index,answerTicket,requestId:randomUUID()};
+  const send = (changes={}, auth=token) => f.post('/api/student/answer', {...body,...changes}, {token:auth});
+  const sql = [];
+  const prepare = f.DB.prepare.bind(f.DB);
+  f.DB.prepare = query => {sql.push(query.trim().split(/\s/)[0]);return prepare(query);};
+  return { f, actor, body, send, sql, q };
+}
+
+for (const correct of [true,false]) {
+  test('reading ticket commits a first answer in one statement, preserves archives and replays exactly once · '+correct, async t => {
+    const {f,actor,body,send,sql,q} = await readingTurn(t);
+    const index = correct ? body.optionIndex : (body.optionIndex+1)%q.options.length;
+    const before = await f.stored();
+    sql.length = 0;
+    const response = success(await send({optionIndex:index}));
+    assert.deepEqual(sql,['UPDATE']);
+    assert.equal(response.lastAnswer.correct,correct);
+    assert.equal(response.lastAnswer.reward,correct?10:0);
+    assert.equal(response.state.group.turnIndex,1);
+    assert.equal(response.state.answerTicket,undefined);
+    assert.deepEqual(response.state,await f.state(actor));
+    const after = await f.stored();
+    assert.deepEqual(after.questionSnapshots,before.questionSnapshots);
+    for (const p of before.players) {
+      const saved = after.players.find(item=>item.id===p.id);
+      if(p.id!==actor.state.player.id) assert.deepEqual(saved,p);
+      else {
+        assert.deepEqual(saved.history.slice(0,-1),p.history);
+        assert.equal(saved.history.at(-1).answer.correct,correct);
+        assert.equal(saved.totalAnswered,p.totalAnswered+1);
+        assert.equal(saved.coins,p.coins+(correct?10:0));
+        assert.equal(saved.rewarded.includes(q.id),correct);
+      }
+    }
+    assert.equal(success(await send({optionIndex:index,answerTicket:undefined})).replayed,true);
+    assert.deepEqual(await f.stored(),after);
+  });
+}
+
+test('reading ticket stays bound to one actor and question, even after a teacher changes the stage',async t=>{
+  const {f,actor,send}=await readingTurn(t);
+  const other=f.students.find(item=>item!==actor);
+  denied(await send({},other.token),403,'not_your_turn');
+  denied(await send({questionRevision:'different'}),409,'question_version_mismatch');
+  success(await f.action('pause'));
+  denied(await send(),409,'room_not_active');
+  success(await f.action('next_stage',{force:true}));
+  success(await f.action('resume'));
+  denied(await send(),409,'invalid_turn');
+  assert.equal((await f.stored()).players.flatMap(p=>p.history).length,0);
+});
+
+test('teacher recovery issued during reading survives, prior device cannot commit after transfer',async t=>{
+  const {f,actor,send}=await readingTurn(t);
+  const player=actor.state.player;
+  const recovery=success(await f.post('/api/teacher/rooms/'+f.room.id+'/players/'+player.id+'/recovery',{}, {teacher:TEACHER}));
+  const transferred=success(await f.post('/api/rooms/'+f.room.code+'/join',{seat:player.seat,character:player.character,recoveryCode:recovery.recoveryCode}));
+  denied(await send(),401,'invalid_student_token');
+  const current=await f.state(transferred);
+  assert.ok(current.answerTicket);
+  assert.equal(success(await send({answerTicket:current.answerTicket},transferred.token)).state.group.turnIndex,1);
+});
+
+test('reading fallback ignores altered input, uses the pinned question and enforces the original reward',async t=>{
+  const {body,send,sql}=await readingTurn(t);
+  const changed=body.answerTicket.replace('"reward":10','"reward":990');
+  assert.notEqual(changed,body.answerTicket);
+  assert.equal(success(await send({answerTicket:changed})).lastAnswer.reward,10);
+  assert.deepEqual(sql,['SELECT','UPDATE']);
+});
+
+test('duplicate submissions after reading award one answer, retaining the bounded mutation list',async t=>{
+  const {f,actor,send}=await readingTurn(t);
+  await f.edit(data=>{
+    const p=data.players.find(row=>row.id===actor.state.player.id);
+    p.mutations=Array.from({length:64},(_,i)=>({id:'existing-'+i}));
+  });
+  const results=(await Promise.all([send(),send()])).map(success);
+  assert.equal(results.filter(r=>r.replayed).length,1);
+  const saved=(await f.stored()).players.find(p=>p.id===actor.state.player.id);
+  assert.equal(saved.history.length,1);
+  assert.equal(saved.coins,10);
+  assert.equal(saved.mutations.length,64);
+  assert.equal(saved.mutations[0].id,'existing-1');
+});
+
+for (const seconds of [75,310]) {
+  test('long reading with presence updates preserves recovery and answer after '+seconds+'s',async t=>{
+    const {f,actor,send,sql}=await readingTurn(t);
+    const id=actor.state.player.id;
+    const path='/api/teacher/rooms/'+f.room.id+'/players/'+id+'/recovery';
+    success(await f.post(path,{}, {teacher:TEACHER}));
+    f.advance(seconds*1000);
+    await f.state(actor);
+    const before=(await f.stored()).players.find(p=>p.id===id);
+    sql.length=0;
+    const response=success(await send());
+    assert.deepEqual(sql,seconds<300?['UPDATE']:['SELECT','UPDATE']);
+    const after=(await f.stored()).players.find(p=>p.id===id);
+    assert.deepEqual(after.recovery,before.recovery);
+    assert.equal(after.history.length,1);
+    assert.equal(response.state.group.turnIndex,1);
+  });
+}
+
+test('six long-reading groups in one 31-seat room commit independently and keep earlier rewards', async t => {
+  const f = await fixture(t, { edition: 158, count: 31, groupCount: 6, firstLap: true });
+  const actors = await Promise.all(Array.from({ length: 6 }, (_, i) => f.actor(i)));
+  const turns = await Promise.all(actors.map(async actor => success(await f.roll(actor)).state));
+  await f.edit(data => {
+    // Simulate a previously rewarded question and a streak at the time of issue.
+    for (const [i, actor] of actors.entries()) {
+      const player = data.players.find(p => p.id === actor.state.player.id);
+      if (i % 2) player.rewarded.push(turns[i].pending.question.id);
+      player.correctStreak = 1;
+      data.groups.find(group => group.id === player.groupId).revision++;
+    }
+  });
+  const states = await Promise.all(actors.map(f.state));
+  const before = await f.stored();
+  f.advance(90000);
+  const responses = await Promise.all(states.map(async ({ answerTicket, pending }, i) => {
+    assert.ok(answerTicket);
+    const q = BANK.find(row => row.id === pending.question.id);
+    return success(await f.post('/api/student/answer', {
+      turnId: pending.id, questionRevision: pending.questionRevision, optionIndex: q.correct_index,
+      answerTicket, attempt: 1
+    }, { token: actors[i].token }));
+  }));
+  const after = await f.stored();
+  assert.deepEqual(after.questionSnapshots, before.questionSnapshots);
+  for (const player of after.players) {
+    const prior = before.players.find(p => p.id === player.id);
+    const i = actors.findIndex(actor => actor.state.player.id === player.id);
+    if (i === -1) { assert.deepEqual(player, prior); continue; }
+    const reward = i % 2 ? 0 : 10;
+    assert.equal(responses[i].lastAnswer.reward, reward);
+    assert.equal(player.coins, prior.coins + reward);
+    assert.equal(player.history.length, 1);
+    assert.equal(player.abilityReady, true);
+    assert.equal(player.rewarded.length, 1);
+    assert.equal(after.groups.find(g => g.id === player.groupId).turnIndex, 1);
+  }
+  assert.equal(success(await f.action('end')).summary.answered, 6);
 });

@@ -31,3 +31,16 @@ test('a second-in-line seat gets faster late probes without shortening the DB fa
     }
   }
 });
+
+test('long-reading watch reduces renewals while preserving the same probe budget', async () => {
+  let elapsed=0, calls=0;
+  const cache={match:async()=>{calls++;}};
+  const sleep=async ms=>{elapsed+=ms;};
+  assert.equal(await waitForTurn(cache,'test',20,'reading',null,sleep),'timeout');
+  assert.equal(calls,37);
+  assert.equal(elapsed,3240);
+  elapsed=0;
+  cache.match=async()=>elapsed>=3100?new Response('21'):undefined;
+  assert.equal(await waitForTurn(cache,'test',20,'reading',null,sleep),'signal');
+  assert.ok(elapsed-3100<=90);
+});

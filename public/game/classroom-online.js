@@ -53,7 +53,7 @@
   $('regCharacters').insertAdjacentHTML('afterend', '<div id="regAbility" hidden aria-live="polite"></div>');
   $('modeClass').querySelector('small').textContent = '每題換人・個人賺幣換車';
   $('finishClass').textContent = '離開場次';
-  document.querySelector('footer>span').textContent = 'v0.15.10 · 北美知識大亨｜閱讀、擲骰，出發探索。';
+  document.querySelector('footer>span').textContent = 'v0.15.11 · 北美知識大亨｜閱讀、擲骰，出發探索。';
   $('gameTeacher').textContent = $('regTeacher').textContent = '教師專區';
 
   function readSaved(code, seat) {
@@ -1061,7 +1061,9 @@
     const turnId = displayedQuestionTurnId, questionRevision = displayedQuestionRevision;
     const attempt = remote.pending.status === 'revision' ? 2 : 1;
     answered = true; sync();
-    return mutate('/api/student/answer', { turnId, questionRevision, optionIndex, ...(attempt === 2 ? { attempt: 2 } : {}) }, result => {
+    const answerTicket = attempt === 1 && remote.answerTicket;
+    return mutate('/api/student/answer', { turnId, questionRevision, optionIndex,
+      ...(answerTicket ? { answerTicket } : {}), ...(attempt === 2 ? { attempt: 2 } : {}) }, result => {
       if (result.state.pending?.id === turnId && result.state.pending.status === 'revision') {
         if (result.state.pending.playerId === remote.player?.id) {
           globalThis.NASound?.play('wrong', { key: `answer:${remote.room.id}:${turnId}` });
