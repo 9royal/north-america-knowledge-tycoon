@@ -116,7 +116,7 @@ function game(options = {}) {
     },
     play(index, right = true) {
       context.q = { ...bank[index], image_assets: [] };
-      run('round++; busy=true; showQuestion(q)');
+      run('round++; busy=true; seen.add(q.id); showQuestion(q)');
       const selected = right ? bank[index].correct_index : 1 - bank[index].correct_index;
       context.answer(selected);
       return selected;

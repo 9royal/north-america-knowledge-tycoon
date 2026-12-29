@@ -1270,6 +1270,8 @@ async function beforeAnswerWrite(f, action) {
     if (!sql.includes('RETURNING revision, updated_at')) return stmt;
     return { bind(...args) {
       const query = stmt.bind(...args);
+      // Movement now uses this same conditional writer. Inject only at the answer.
+      if (JSON.parse(args[3]).pending) return query;
       return { async first() {
         if (++attempts === 1) await action();
         return query.first();
@@ -1323,3 +1325,33 @@ for (const event of ['pause', 'next_stage', 'end', 'recovery', 'duplicate']) {
     assert.equal(saved.groups[0].turnIndex, Number(event === 'duplicate'));
   });
 }
+
+test('40-seat primary classroom on the original schema, including the last seat, list and projection', async t => {
+  const f = await fixture(t);
+  const room = await f.room({classId:101, capacity:40, groupCount:10});
+  assert.equal(room.capacity,40);
+  const seats = await Promise.all(Array.from({length:40}, (_,i) => f.join(room,i+1)));
+  const start = ok(await f.action(room,'start'));
+  assert.equal(start.summary.joined,40);
+  assert.deepEqual(start.groups.map(g=>g.members.length),Array(10).fill(4));
+  const list = ok(await f.api('/api/teacher/rooms',{teacher:TEACHER_A}));
+  assert.deepEqual(list.rooms[0], start.room);
+  for (const s of seats.slice(31)) assert.equal((await f.state(s.token)).player.id,s.state.player.id);
+  denied(await f.post('/api/rooms/'+room.code+'/join',{seat:41,character:0}),[400]);
+  denied(await f.post('/api/teacher/rooms',{classId:101,capacity:41},{teacher:TEACHER_A}),[400]);
+});
+
+test('late seats fill smallest groups and only open missing requested groups, without changing existing seats', async t => {
+  const f = await fixture(t), room = await f.room({capacity:40,groupCount:3});
+  const first = await f.join(room,1);
+  ok(await f.action(room,'start'));
+  for (const n of [2,3,4,5]) await f.join(room,n);
+  ok(await f.action(room,'pause'));
+  await f.join(room,40);
+  const paused = await f.snapshot(room);
+  assert.deepEqual(paused.groups.map(g=>g.members.length),[2,2,2]);
+  assert.equal(paused.groups[0].activePlayerId,first.state.player.id);
+  assertCompletePartition(paused);
+  ok(await f.action(room,'end'));
+  denied(await f.post('/api/rooms/'+room.code+'/join',{seat:6,character:0}),[409],'room_started');
+});

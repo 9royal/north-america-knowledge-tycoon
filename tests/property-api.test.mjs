@@ -26,15 +26,16 @@ function noPrivateData(value) {
   }
 }
 
-async function fixture(t, { modern = false, edition = modern ? 157 : undefined, count = 2, groupCount = 1, economy = true, characters = [], reward = 10, firstLap = false, preexistingLobby = false } = {}) {
+async function fixture(t, { modern = false, edition = modern ? 157 : undefined, count = 2, groupCount = 1, sidePlay = false, economy = true, characters = [], reward = 10, firstLap = false, preexistingLobby = false } = {}) {
   const DB = await createMigratedD1(fileURLToPath(new URL('../drizzle/', import.meta.url)));
   t.after(() => DB.close());
   let values = [];
   const env = { DB, CLASSROOM_SECRET: 'property-tests-only-not-a-production-secret-2026' };
   let now = Date.parse('2026-12-17T06:00:00Z');
   const options = { now: () => now, uuid: randomUUID, random: () => values.length ? values.shift() : 0 };
-  async function api(path, { method = 'GET', body, token, teacher, version = edition ? 15 : 14 } = {}) {
+  async function api(path, { method = 'GET', body, token, teacher, watch, version = edition ? 15 : 14 } = {}) {
     const headers = new Headers({ 'X-NA-Classroom-Version': String(version) });
+    if (watch) headers.set('X-NA-Watch',watch);
     if (body) headers.set('content-type', 'application/json');
     if (token) headers.set('authorization', `Bearer ${token}`);
     if (teacher) headers.set('oai-authenticated-user-id', teacher);
@@ -44,7 +45,7 @@ async function fixture(t, { modern = false, edition = modern ? 157 : undefined, 
   const post = (path, body, auth = {}) => api(path, { method: 'POST', body: { requestId: randomUUID(), ...body }, ...auth });
   const room = success(await post('/api/teacher/rooms', {
     title: 'Property API isolated test', classId: 701, groupCount,
-    economyEnabled: economy, ...(edition ? { cardEdition: edition } : {}), rules: { reward, snowmobilePrice: 30, jeepPrice: 60 }
+    sidePlay, economyEnabled: economy, ...(edition ? { cardEdition: edition } : {}), rules: { reward, snowmobilePrice: 30, jeepPrice: 60 }
   }, { teacher: TEACHER })).room;
   const students = [];
   const join = async i => success(await post(`/api/rooms/${room.code}/join`, { seat: i + 1, character: characters[i] ?? 4 }));
@@ -78,7 +79,7 @@ async function fixture(t, { modern = false, edition = modern ? 157 : undefined, 
       optionIndex: correct ? question.correct_index : (question.correct_index + 1) % question.options.length
     }, { token: student.token }));
   }
-  return { DB, api, post, room, students, action, state, stored, edit, actor, roll, property, answer, advance:ms=>{now+=ms;}, random: v => { values = v.slice(); } };
+  return { DB, env, api, post, room, students, action, state, stored, edit, actor, roll, property, answer, advance:ms=>{now+=ms;}, random: v => { values = v.slice(); } };
 }
 
 test('economy rooms require v14; older individual rooms retain their rules and accept both supported clients', async t => {
@@ -1122,4 +1123,219 @@ test('six long-reading groups in one 31-seat room commit independently and keep 
     assert.equal(after.groups.find(g => g.id === player.groupId).turnIndex, 1);
   }
   assert.equal(success(await f.action('end')).summary.answered, 6);
+});
+
+test('a late arrival during reading keeps the seat, question, round, history and next turns', async t => {
+  const f = await fixture(t,{edition:158,count:3,firstLap:true});
+  for(let i=0;i<7;i++){
+    const actor = await f.actor();
+    await f.answer(actor,success(await f.roll(actor)).state);
+  }
+  const actor = await f.actor();
+  const before = success(await f.roll(actor)).state;
+  const archived = await f.stored();
+  const late = success(await f.post('/api/rooms/'+f.room.code+'/join',{seat:40,character:1}));
+  const after = await f.state(actor);
+  assert.equal(before.group.sceneRound,3);
+  assert.equal(after.group.sceneRound,3);
+  assert.deepEqual(after.pending,before.pending);
+  assert.equal(after.group.activePlayerId,before.group.activePlayerId);
+  assert.deepEqual(after.group.memberIds,[...before.group.memberIds,late.state.player.id]);
+  assert.deepEqual((await f.stored()).players.slice(0,3),archived.players);
+  assert.equal(late.state.player.coins,0);
+  const p=before.pending;
+  const send = {turnId:p.id,questionRevision:p.questionRevision,optionIndex:0,answerTicket:before.answerTicket};
+  const result=success(await f.post('/api/student/answer',send,{token:actor.token}));
+  assert.equal(result.state.group.activePlayerId,before.group.memberIds[2]);
+  const third=await f.actor();
+  const next=await f.answer(third,success(await f.roll(third)).state);
+  assert.equal(next.state.group.activePlayerId,late.state.player.id);
+  assert.equal(next.state.group.sceneRound,3);
+  const end=await f.answer(late,success(await f.roll(late)).state);
+  assert.equal(end.state.group.sceneRound,4);
+  assert.deepEqual((await f.stored()).players.flatMap(v=>v.history.map(h=>h.sequence)).sort((a,b)=>a-b),[1,2,3,4,5,6,7,8,9,10]);
+});
+
+test('ending commits once even when a student scores between teacher read and write',async t=>{
+  const {f,send}=await readingTurn(t);
+  const prepare=f.DB.prepare.bind(f.DB);
+  let writes=0;
+  f.DB.prepare=sql=>{
+    const stmt=prepare(sql);
+    if(!sql.includes("SET status='ended'"))return stmt;
+    return {bind(...args){const q=stmt.bind(...args);return {async first(){writes++;success(await send());return q.first();}};}};
+  };
+  const requestId=randomUUID();
+  const ended=success(await f.action('end',{requestId}));
+  assert.equal(ended.room.status,'ended');
+  assert.equal(ended.summary.answered,1);
+  assert.equal(success(await f.action('end',{requestId})).room.revision,ended.room.revision);
+  assert.equal(writes,1);
+  assert.equal((await f.stored()).players.flatMap(p=>p.history).length,1);
+});
+
+async function sideRound(t, options={}) {
+  const f = await fixture(t,{edition:158, sidePlay:true,count:4,firstLap:true,...options});
+  const actor = await f.actor(), state = success(await f.roll(actor)).state, {pending} = state;
+  const peers = f.students.filter(s => s !== actor && state.group.memberIds.includes(s.state.player.id));
+  const question = BANK.find(q => q.id === pending.question.id);
+  const body = {turnId:pending.id,questionRevision:pending.questionRevision,optionIndex:question.correct_index};
+  const side = async (s,extra={}) => f.post('/api/student/side',{...(await f.state(s)).side,...body,...extra},{token:s.token});
+  return {f,actor,state,body,peers,side};
+}
+test('side play keeps choices private and atomically pays 10/2, once per turn',async t=>{
+  const {f,actor,state,body,peers:[a,b,c],side}=await sideRound(t);
+  assert.ok(state.answerTicket);assert.equal(state.side,undefined);
+  const first=await f.state(a);assert.equal(first.side.remainingMs,20000);
+  denied(await side(actor,first.side),409,'side_closed');
+  denied(await side(a,{groupIndex:1}),409,'side_closed');
+  denied(await side(a,{optionIndex:99}),409,'side_closed');
+  success(await side(a));success(await side(b,{optionIndex:(body.optionIndex+1)%state.pending.question.options.length}));
+  denied(await side(a),409,'side_closed');
+  assert.equal((await f.state(a)).side.picked,body.optionIndex);
+  const unseen=await f.state(c);noPrivateData(unseen);assert.equal(unseen.side.picked,null);
+  assert.equal((await f.state(a)).player.coins,first.player.coins);
+  const main={...body,answerTicket:state.answerTicket,requestId:randomUUID()};
+  const result=success(await f.post('/api/student/answer',main,{token:actor.token}));
+  assert.equal(result.lastAnswer.reward,10);
+  denied(await side(c,unseen.side),409,'side_closed');
+  success(await f.post('/api/student/answer',main,{token:actor.token}));
+  const paid=await f.state(a);
+  assert.equal(paid.player.coins,first.player.coins+2);assert.equal(paid.sideResult.reward,2);
+  assert.equal((await f.state(b)).sideResult.reward,0);
+  assert.equal((await f.state(c)).sideResult,undefined);
+  assert.equal((await f.stored()).players.find(p=>p.id===paid.player.id).history.length,0);
+});
+test('20s applies only to side play, main answer fallback settles an independent correct pick',async t=>{
+  const {f,actor,state,peers:[a,b],side}=await sideRound(t);
+  f.advance(19999);success(await side(a));f.advance(1);denied(await side(b),409,'side_closed');
+  f.advance(40000);await f.answer(actor,state,false);
+  assert.equal((await f.state(a)).player.coins,2);
+  assert.equal((await f.state(actor)).player.coins,0);
+});
+test('side play is opt-in for new rooms, no cross-group picks at 40 seats',async t=>{
+  const old=await sideRound(t,{sidePlay:false});assert.equal((await old.f.state(old.peers[0])).side,undefined);
+  denied(await old.side(old.peers[0],{index:1,groupIndex:0}),409,'side_closed');
+  const {f,actor,state,peers,side}=await sideRound(t,{count:40,groupCount:10});
+  const outsider=await f.actor(1);
+  denied(await side(outsider,{groupIndex:0,index:(await f.stored()).players.findIndex(p=>p.id===outsider.state.player.id)}),409,'side_closed');
+  await Promise.all(peers.map(async p=>success(await side(p))));
+  await f.answer(actor,state,true);
+  assert.equal((await f.stored()).players.filter(p=>p.coins===2).length,3);
+});
+
+test('first submit closes side play during Jo revision, including teacher cancellation',async t=>{
+  for (const end of [false,true]) {
+    const f=await fixture(t,{edition:158,sidePlay:true,characters:[5,5,5],count:3,firstLap:true});
+    const main=await f.actor(), [a,b]=f.students.filter(s=>s!==main);
+    await f.edit(data=>{data.players.find(p=>p.id===main.state.player.id).abilityReady=true});
+    const state=success(await f.roll(main)).state, {pending:p}=state;
+    const body={turnId:p.id,questionRevision:p.questionRevision,optionIndex:BANK.find(q=>q.id===p.question.id).correct_index};
+    const late={...body,...(await f.state(b)).side};
+    success(await f.post('/api/student/side',{...body,...(await f.state(a)).side},{token:a.token}));
+    assert.equal((await f.answer(main,state,false)).state.pending.status,'revision');
+    assert.equal((await f.state(a)).side,undefined);
+    assert.equal((await f.state(a)).player.coins,0);
+    denied(await f.post('/api/student/side',late,{token:b.token}),409,'side_closed');
+    if(end)success(await f.action('end'));
+    else success(await f.post('/api/student/answer',{...body,attempt:2},{token:main.token}));
+    assert.equal((await f.state(a)).player.coins,2);
+    assert.equal((await f.state(b)).player.coins,0);
+  }
+});
+
+test('a side pick committed between main read and update survives fallback scoring',async t=>{
+  const {f,actor,state,peers:[a],body}=await sideRound(t);
+  const pick={...(await f.state(a)).side,...body};
+  const prepare=f.DB.prepare.bind(f.DB);
+  let inserted=false;
+  f.DB.prepare=sql=>{
+    const stmt=prepare(sql);
+    if(!inserted && sql.includes('AS settled')){
+      inserted=true;
+      const bind=stmt.bind.bind(stmt);
+      stmt.bind=(...args)=>{
+        const bound=bind(...args),first=bound.first.bind(bound);
+        bound.first=async()=>{success(await f.post('/api/student/side',pick,{token:a.token}));return first()};
+        return bound;
+      };
+    }
+    return stmt;
+  };
+  await f.answer(actor,state,true);
+  assert.equal(inserted,true);
+  assert.equal((await f.state(a)).player.coins,2);
+});
+
+test('private live replies serve waiting peers from one commit, late or corrupted packets fall back to D1',async t=>{
+  const f=await fixture(t,{edition:158,sidePlay:true,count:4,firstLap:true});
+  const main=await f.actor(), peers=f.students.filter(s=>s!==main);
+  const cache=new Map(), tasks=[];
+  f.env.turnCache={
+    async put(k,v){cache.set(k,{bytes:new Uint8Array(await v.arrayBuffer()),headers:v.headers})},
+    async match(k){const v=cache.get(k);return v&&new Response(v.bytes.slice(),{headers:v.headers})}
+  };
+  f.env.waitUntil=p=>tasks.push(p);
+  const prepare=f.DB.prepare.bind(f.DB);
+  let reads=0;
+  f.DB.prepare=sql=>{if(sql.startsWith('SELECT'))reads++;return prepare(sql)};
+  const get=async (u,s)=>success(await f.api('/api/student/state?view='+[s.room.stage,'active',s.group.id,s.group.revision].join(':'),{token:u.token,watch:s.watch})).state;
+  const initial=await Promise.all(peers.map(f.state));
+  const live=Promise.all(peers.map((p,i)=>get(p,initial[i])));
+  f.advance(30);
+  const question=success(await f.roll(main)).state;
+  await Promise.all(tasks);
+  const before=reads, shown=await live;
+  assert.equal(reads,before);assert.equal(cache.size,3);
+  for(const [i,s] of shown.entries()){
+    assert.equal(s.player.id,peers[i].state.player.id);assert.equal(s.pending.id,question.pending.id);noPrivateData(s);
+    assert.equal(s.side.picked,null);assert.ok(s.watch);
+  }
+  for(const [key,v] of cache){
+    assert.ok(!key.includes(main.state.player.id));assert.ok(v.headers.has('X-NA-Delivery'));
+    assert.ok(!Buffer.from(v.bytes).includes(question.pending.id));
+  }
+  f.advance(10);
+  await get(peers[0],initial[0]);assert.equal(reads,before+1);
+  const q=question.pending, pick={turnId:q.id,questionRevision:q.questionRevision,optionIndex:BANK.find(item=>item.id===q.question.id).correct_index};
+  success(await f.post('/api/student/side',{...pick,...shown[0].side},{token:peers[0].token}));
+  const waiting=Promise.all(peers.map((p,i)=>get(p,shown[i])));
+  f.advance(50);
+  success(await f.post('/api/student/answer',{...pick,answerTicket:question.answerTicket},{token:main.token}));
+  await Promise.all(tasks);
+  const current=reads;
+  const settled=await waiting;
+  assert.equal(reads,current);assert.equal(settled[0].sideResult.reward,2);
+  assert.equal(settled[0].player.coins,2);assert.equal(settled[1].sideResult,undefined);
+  assert.equal(settled.filter(s=>s.group.activePlayerId===s.player.id&&!s.watch).length,1);
+  for(const item of cache.values())item.bytes[15]^=1;
+  assert.equal((await get(peers[1],shown[1])).player.id,peers[1].state.player.id);
+  assert.equal(reads,current+1);
+});
+
+test('a replacement device invalidates the previous waiting credential before any new private delivery',async t=>{
+  const f=await fixture(t,{edition:158,sidePlay:true,count:2,firstLap:true});
+  const actor=await f.actor(), old=f.students.find(s=>s!==actor);
+  const hints=new Map(), work=[];
+  f.env.turnCache={
+    async put(k,v){hints.set(k,v)},
+    async match(k){return hints.get(k)?.clone()}
+  };
+  f.env.waitUntil=p=>work.push(p);
+  const before=await f.state(old), {player}=before;
+  const recovery=success(await f.post('/api/teacher/rooms/'+f.room.id+'/players/'+player.id+'/recovery',{}, {teacher:TEACHER}));
+  const device=success(await f.post('/api/rooms/'+f.room.code+'/join',{seat:player.seat,character:player.character,recoveryCode:recovery.recoveryCode}));
+  const current=await f.state(device);
+  assert.ok(current.group.revision>before.group.revision);
+  const path=s=>'/api/student/state?view='+[s.room.stage,'active',s.group.id,s.group.revision].join(':');
+  const open=f.api(path(current),{token:device.token,watch:current.watch});
+  f.advance(50);
+  const rolled=success(await f.roll(actor)).state;
+  await Promise.all(work);
+  assert.equal(success(await open).state.pending.id,rolled.pending.id);
+  assert.equal(hints.size,1);
+  // A replay at the old seat cannot open a packet even if the cache
+  // accidentally returns the new device's ciphertext under the old key.
+  f.env.turnCache.match=async()=>[...hints.values()][0].clone();
+  denied(await f.api(path(before),{token:old.token,watch:before.watch}),401,'invalid_student_token');
 });

@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>教師控制室｜北美知識大亨</title>
-  <link rel="stylesheet" href="./teacher.css?v=0.15.7">
-  <link rel="stylesheet" href="./honors.css?v=0.15.7">
+  <link rel="stylesheet" href="./teacher.css?v=0.15.12">
+  <link rel="stylesheet" href="./honors.css?v=0.15.12">
   <link rel="stylesheet" href="./recess.css?v=0.15.1">
   <link rel="stylesheet" href="/game/background-music.css?v=0.15.7">
   <script src="/game/flash-points.js" defer></script>
   <script src="/game/recess-sync.js?v=0.15.1" defer></script>
   <script src="./recess.js?v=0.15.1" defer></script>
-  <script src="/game/asset-honors.js?v=0.15.7" defer></script>
+  <script src="/game/asset-honors.js?v=0.15.12" defer></script>
   <script src="./award-audio.js?v=0.15.7" defer></script>
-  <script src="./honors.js?v=0.15.7" defer></script>
+  <script src="./honors.js?v=0.15.12" defer></script>
   <script src="./login.js?v=0.15.7" defer></script>
-  <script src="./teacher.js?v=0.15.8" defer></script>
+  <script src="./teacher.js?v=0.15.12b" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -74,8 +74,9 @@
               <label class="field-label" for="roomTitle">場次名稱</label><input id="roomTitle" name="title" maxlength="80" required autocomplete="off" value="701 班・北美冒險">
               <div class="field-label" id="gradeLabel">年級</div><div id="gradeButtons" class="choice-grid grade-grid" role="group" aria-labelledby="gradeLabel"></div>
               <div class="field-label" id="classLabel">班級</div><div id="classButtons" class="choice-grid class-grid" role="group" aria-labelledby="classLabel"></div>
-              <div class="capacity-row"><span id="selectedClass">701 班</span><strong id="capacityLabel">最多 31 人</strong></div>
-              <label class="field-label" for="createGroupCount">預設分成幾組</label><input id="createGroupCount" name="groupCount" type="number" min="1" max="40" step="1" value="6" required><p id="groupEstimate" class="field-help">以 31 人估算：1 組 6 人、5 組 5 人。實際依加入人數均分。</p>
+              <div class="capacity-row"><span id="selectedClass">701 班</span><strong id="capacityLabel">最多 40 人</strong></div>
+              <label class="field-label" for="createGroupCount">預設分成幾組</label><input id="createGroupCount" name="groupCount" type="number" min="1" max="40" step="1" value="6" required><p id="groupEstimate" class="field-help">以 40 人估算，4 組 7 人、2 組 6 人。實際依加入人數均分。</p>
+              <label style="display:flex;align-items:center;gap:.5rem;margin:.65rem 0;line-height:1.5"><input type="checkbox" style="width:1.15rem;height:1.15rem" id="sidePlay" checked>開放旁答　主答 10 幣、旁答 2 幣，限時 20 秒，主答送出即截止</label>
               <div class="rules-fields"><label>答對獎金<input id="reward" name="reward" type="number" min="1" max="1000" step="1" value="10" required><span>遊戲幣／題</span></label><label>雪地摩托車<input id="snowmobilePrice" name="snowmobilePrice" type="number" min="1" max="100000" step="1" value="30" required><span>遊戲幣</span></label><label>吉普車<input id="jeepPrice" name="jeepPrice" type="number" min="1" max="100000" step="1" value="60" required><span>遊戲幣</span></label></div>
               <p class="field-help">金額在建立後固定；每人從滑板車、0 幣開始，賺取自己的遊戲幣換車。每回合擲骰並答一題後換下一位，持續輪流至教師暫停或結束。每位學生繞完自己的第一圈後才可購地。每向前完成一圈，停在或通過起點可得 20 幣。</p><p id="createError" class="inline-error" role="alert" hidden></p>
               <button id="createRoom" class="button button-gold full-width" type="submit">建立場次</button>
@@ -91,8 +92,8 @@
           <section class="panel room-header"><div class="room-heading"><div><p id="roomClass" class="eyebrow"></p><h2 id="activeRoomTitle"></h2><div class="room-badges"><span id="roomStatus" class="status-badge"></span><span id="roomStage" class="stage-badge"></span></div></div><div class="room-code-box"><span>學生加入房號</span><strong id="roomCode"></strong><button id="copyCode" class="plain-button" type="button">複製房號</button></div></div><div class="join-link"><label class="sr-only" for="joinUrl">學生加入網址</label><input id="joinUrl" readonly><button id="copyJoinUrl" class="button button-light" type="button">複製加入網址</button></div><p id="roomRules" class="room-rules"></p><p id="legacyRoomNotice" class="legacy-room-notice" hidden>舊版合作場次：保留同組共用角色、遊戲幣與載具，以及每人每局兩次的規則。要使用個人載具與持續輪流，請建立新場次。</p></section>
           <section class="panel action-panel" aria-label="教師場次操作"><div class="action-buttons"><button id="startRoom" class="button button-gold" data-action="start" type="button">開始遊戲</button><button id="pauseRoom" class="button button-light" data-action="pause" type="button">暫停</button><button id="resumeRoom" class="button button-gold" data-action="resume" type="button">繼續遊戲</button><button id="nextStage" class="button button-navy" data-action="next_stage" type="button">開始新段落</button><button id="endRoom" class="button button-danger" data-action="end" type="button">結束場次</button><button id="showAssetAwards" class="button button-gold" type="button" hidden>播放財產榮譽榜</button><button id="exportCsv" class="button button-light export-button" type="button">匯出 CSV</button></div><p id="phaseHelp" class="field-help"></p></section>
           <section id="roomSummary" class="summary-grid" aria-label="本段摘要"><div><span>已加入</span><strong id="sumJoined">—</strong><small id="sumCapacity"></small></div><div><span id="participationHeading">本段已作答</span><strong id="sumCompleted">—</strong><small id="participationHelp">至少作答 1 題的人數</small></div><div><span id="sumAnsweredLabel">本段作答</span><strong id="sumAnswered">—</strong><small>題</small></div><div><span id="sumCorrectLabel">本段答對</span><strong id="sumCorrect">—</strong><small>題</small></div><div><span>目前在線</span><strong id="sumOnline">—</strong><small>人</small></div></section>
-          <section class="panel group-panel" aria-labelledby="groupsHeading"><div class="panel-heading"><div><h2 id="groupsHeading">探險小隊</h2><p id="groupSummary" class="field-help"></p></div><span id="groupLock" class="mini-tag"></span></div><form id="groupForm" class="group-controls"><label for="lobbyGroupCount">分組數</label><input id="lobbyGroupCount" type="number" min="1" max="40" step="1" value="6" required><button id="shuffleGroups" class="button button-navy" type="submit">隨機分組／重抽</button><p class="field-help">新同學加入時會更新準備分組。開局前可重抽，開局後組別與輪序固定。</p></form><div id="groupCards" class="group-cards"></div><p id="groupsEmpty" class="muted">學生加入後，會在這裡顯示均衡分組。</p><p id="groupRule" class="group-rule">每位組員擲骰並完成一題後，立刻輪到下一位；全組輪完自動接下一輪。角色、位置、遊戲幣與載具各自保留，直到教師暫停或結束。</p></section>
-          <section class="panel roster-panel" aria-labelledby="rosterHeading"><div class="panel-heading"><div><h2 id="rosterHeading">全班進度</h2><p id="rosterHelp" class="field-help"></p></div><span id="progressLabel" class="mini-tag"></span></div><div class="progress-track" role="progressbar" id="classProgress" aria-label="本段已作答人數" aria-valuemin="0" aria-valuemax="31" aria-valuenow="0"><span id="progressFill"></span></div><div id="rosterFilters" class="roster-filters" role="group" aria-label="篩選學生"><button class="filter-button" data-filter="all" aria-pressed="true" type="button">全部座號</button><button class="filter-button" data-filter="joined" aria-pressed="false" type="button">已加入</button><button id="filterIncomplete" class="filter-button" data-filter="incomplete" aria-pressed="false" type="button">本段未作答</button><button id="filterComplete" class="filter-button" data-filter="complete" aria-pressed="false" type="button">本段已作答</button></div><ul id="seatGrid" class="seat-grid"></ul><p id="filterEmpty" class="muted" hidden>目前沒有符合條件的學生。</p><p class="field-help roster-footnote">點選已加入的座號查看個人紀錄，或提供一次性換機碼。</p></section>
+          <section class="panel group-panel" aria-labelledby="groupsHeading"><div class="panel-heading"><div><h2 id="groupsHeading">探險小隊</h2><p id="groupSummary" class="field-help"></p></div><span id="groupLock" class="mini-tag"></span></div><form id="groupForm" class="group-controls"><label for="lobbyGroupCount">分組數</label><input id="lobbyGroupCount" type="number" min="1" max="40" step="1" value="6" required><button id="shuffleGroups" class="button button-navy" type="submit">隨機分組／重抽</button><p class="field-help">新同學加入時會更新準備分組。開局前可重抽，開局後仍可補入新同學，不重抽原有組員。</p></form><div id="groupCards" class="group-cards"></div><p id="groupsEmpty" class="muted">學生加入後，會在這裡顯示均衡分組。</p><p id="groupRule" class="group-rule">每位組員擲骰並完成一題後，立刻輪到下一位；全組輪完自動接下一輪。角色、位置、遊戲幣與載具各自保留，直到教師暫停或結束。</p></section>
+          <section class="panel roster-panel" aria-labelledby="rosterHeading"><div class="panel-heading"><div><h2 id="rosterHeading">全班進度</h2><p id="rosterHelp" class="field-help"></p></div><span id="progressLabel" class="mini-tag"></span></div><div class="progress-track" role="progressbar" id="classProgress" aria-label="本段已作答人數" aria-valuemin="0" aria-valuemax="40" aria-valuenow="0"><span id="progressFill"></span></div><div id="rosterFilters" class="roster-filters" role="group" aria-label="篩選學生"><button class="filter-button" data-filter="all" aria-pressed="true" type="button">全部座號</button><button class="filter-button" data-filter="joined" aria-pressed="false" type="button">已加入</button><button id="filterIncomplete" class="filter-button" data-filter="incomplete" aria-pressed="false" type="button">本段未作答</button><button id="filterComplete" class="filter-button" data-filter="complete" aria-pressed="false" type="button">本段已作答</button></div><ul id="seatGrid" class="seat-grid"></ul><p id="filterEmpty" class="muted" hidden>目前沒有符合條件的學生。</p><p class="field-help roster-footnote">點選已加入的座號查看個人紀錄，或提供一次性換機碼。</p></section>
         </div>
       </section>
     </div>
@@ -101,6 +102,11 @@
     <div class="awards-heading"><div><p id="awardsContext"></p><h2 id="awardsTitle"></h2></div><button id="awardsClose" type="button" class="button button-light">關閉</button></div>
     <div id="awardCards" aria-live="polite"></div>
     <div><p class="awards-rule">總資產＝現金＋房地投入＋已購載具價值｜同額並列</p><div class="awards-controls"><button id="awardsPrev" class="button button-light" type="button">上一張</button><button id="awardsPlay" class="button button-gold" type="button">暫停輪播</button><button id="awardsNext" class="button button-light" type="button">下一張</button><button id="awardsMusic" type="button" class="button button-light">播放頒獎樂</button><input id="awardsVolume" aria-label="頒獎音量" type="range" min="0" max="100" value="25"><span id="awardsStep"></span></div></div>
+  </dialog>
+  <dialog id="groupAssets" aria-labelledby="groupAssetsTitle">
+    <form method="dialog" class="asset-head"><div><h2 id="groupAssetsTitle"></h2><p id="assetSync"></p></div><button class="button button-light" aria-label="關閉小組財產">關閉</button></form>
+    <div class="asset-scroll"><table><thead><tr><th>座號</th><th>總資產</th><th>現金</th><th>土地與房屋</th><th>載具</th><th>優惠券</th></tr></thead><tbody id="groupAssetRows"></tbody></table></div>
+    <p class="asset-foot">總資產包含現金、土地與房屋、已購載具。優惠券另外列出，不折算遊戲幣。</p>
   </dialog>
   <dialog id="studentDialog" class="student-dialog" aria-labelledby="studentHeading"><form method="dialog" class="dialog-close"><button class="plain-button" aria-label="關閉學生紀錄">×</button></form><div class="student-heading"><img id="studentArt" alt=""><div><p id="studentClass" class="eyebrow"></p><h2 id="studentHeading"></h2><p id="studentStatus"></p></div></div><dl id="studentStats" class="student-stats"></dl><section id="studentHistorySection" class="student-history" hidden aria-labelledby="studentHistoryHeading"><div class="panel-heading"><h3 id="studentHistoryHeading">個人作答紀錄</h3><button id="studentHistoryRefresh" class="plain-button" type="button">更新紀錄</button></div><p class="field-help">答對次數與連對進度以首次作答計算；喬修訂成功的獎金另外保留。</p><p id="studentHistoryStatus" class="history-status" role="status"></p><div id="studentHistoryRows" class="answer-records"></div></section><section class="recovery-section"><h3>換裝置繼續玩</h3><p>學生使用原座號與換機碼，可回到原本組別與進度。換機碼只能使用一次，10 分鐘內有效；使用後原裝置的登入會失效。</p><button id="issueRecovery" class="button button-navy" type="button">產生新的換機碼</button><div id="recoveryResult" class="recovery-result" hidden><span>請直接提供給這位學生</span><strong id="recoveryCode"></strong><p id="recoveryExpiry"></p><button id="copyRecovery" class="button button-light" type="button">複製換機碼</button></div><p id="recoveryError" class="inline-error" role="alert" hidden></p></section></dialog>
   <dialog id="recessDialog" aria-labelledby="recessDetailTitle">
@@ -116,7 +122,7 @@
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
   <noscript><p class="notice">教師控制室需要啟用 JavaScript 才能連線。</p></noscript>
-  <footer>北美知識大亨・教師控制室 v0.15.11<span>課堂遊戲幣與書展集點分開記錄</span></footer>
+  <footer>北美知識大亨・教師控制室 v0.15.12<span>課堂遊戲幣與書展集點分開記錄</span></footer>
 <script src="/game/background-music.js?v=0.15.7" defer></script>
 </body>
 </html>

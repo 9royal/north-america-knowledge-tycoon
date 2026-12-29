@@ -71,7 +71,7 @@ test('teacher shows each group sequentially, then a stable class podium; manual 
   assert.equal(ctx.NAHonorShow.open({room,players,groups}),true);
   assert.match(doc.getElementById('awardsTitle').textContent,/第 1 組/);
   tick(); assert.match(doc.getElementById('awardsTitle').textContent,/第 2 組/);
-  tick(); assert.equal(doc.getElementById('awardsTitle').textContent,'全班財產冠亞軍');
+  tick(); assert.equal(doc.getElementById('awardsTitle').textContent,'2 人組總冠亞軍 · 共 2 組');
   assert.equal(doc.getElementById('awardCards').children.length,2);
   assert.equal(timers.size,0);
   doc.getElementById('awardsPlay').click(); assert.match(doc.getElementById('awardsTitle').textContent,/第 1 組/);
@@ -116,4 +116,20 @@ test('teacher award tracks switch once at the podium, retry autoplay, respect ma
   btn.click();await flush();assert.match(starts[3],/parade\.mp3/);
   controls.end();assert.equal(media.paused,true);
   assert.deepEqual(transitions,[true,false]);
+});
+
+test('five groups of three and five groups of four have independent winners, ties and runners-up',()=>{
+  const roster=[], teams=[];
+  for(let i=0;i<10;i++){
+    const g={name:'G'+i,memberIds:[]};
+    for(let j=0;j<(i<5?3:4);j++){
+      const id='p'+roster.length;
+      roster.push({id,seat:roster.length+1,groupNumber:i+1,totalAssets:i<5?100+j:40+j});
+      g.memberIds.push(id);
+    }
+    teams.push(g);
+  }
+  const a=plain(helper().awards(room,roster,teams));
+  assert.equal(a.champion.length,0);
+  assert.deepEqual(a.divisions.map(d=>[d.size,d.groupCount,d.ranking.length,d.champion.length,d.champion[0].total,d.runnerUp[0].total]),[[3,5,15,5,102,101],[4,5,20,5,43,42]]);
 });

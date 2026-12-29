@@ -51,27 +51,28 @@
   function render() {
     const slide = slides[index];
     if (!slide) return;
-    const final = slide.type === 'class';
+    const podium = slide.type === 'class';
+    const final = index === slides.length - 1;
     $('awardsContext').textContent = room.classId + ' 班｜' + (room.title || '北美知識大亨');
-    $('awardsTitle').textContent = final ? '全班財產冠亞軍' : slide.name + '｜財產冠軍';
-    $('awardCards').replaceChildren(...(final
-      ? [card('全班冠軍',slide.champion,'gold',slide.complete), card('全班亞軍',slide.runnerUp,'silver',slide.complete)]
+    $('awardsTitle').textContent = podium ? slide.size + ' 人組總冠亞軍 · 共 ' + slide.groupCount + ' 組' : slide.name + '｜財產冠軍';
+    $('awardCards').replaceChildren(...(podium
+      ? [card('總冠軍',slide.champion,'gold',slide.complete), card('總亞軍',slide.runnerUp,'silver',slide.complete)]
       : [card('本組財產冠軍',slide.winners,'group',slide.complete)]));
-    $('awardCards').classList.toggle('class-podium', final);
+    $('awardCards').classList.toggle('class-podium', podium);
     $('awardsStep').textContent = (index + 1) + ' / ' + slides.length;
     $('awardsPrev').disabled = index === 0;
     $('awardsNext').disabled = final;
     $('awardsPlay').textContent = final ? '從頭播放' : playing ? '暫停輪播' : '繼續輪播';
-    root.NAAwardAudio?.slide(final);
+    root.NAAwardAudio?.slide(podium);
     if (final) playing = false;
     schedule();
   }
   function open(snapshot) {
     if (snapshot?.room?.status !== 'ended' || snapshot.room.assetMode !== 'individual') return false;
     const results = root.NAAssetHonors?.awards(snapshot.room, snapshot.players, snapshot.groups);
-    if (!results || !results.classRank.length) return false;
+    if (!results || !results.divisions.length) return false;
     room = snapshot.room;
-    slides = [...results.groups.map(group => ({type:'group', ...group})), {type:'class', ...results}];
+    slides = [...results.groups.map(group => ({type:'group', ...group})), ...results.divisions.map(division => ({type:'class', ...division}))];
     index = 0; playing = true;
     const dialog = $('assetAwardsDialog');
     if (!dialog.open) dialog.showModal();

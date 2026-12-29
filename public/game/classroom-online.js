@@ -10,6 +10,7 @@
   const resumeKey = 'NA_classroom_recent_v158';
   let roomInfo = null, remote = null, credential = null;
   let connected = true, mutation = false, animating = false, joining = false, polling = false;
+  let sideTimer, sideAttempt;
   let selectedDice = 1, viewKey = '', heldFeedback = null, dismissedFeedback = '';
   let displayedQuestionRevision = '', displayedQuestionTurnId = '';
   let requestRetry = null, pollTimer = null, lookupGeneration = 0, joinAttempt = null, connectionError = '';
@@ -47,7 +48,7 @@
       <details id="recoveryDetails"><summary>更換裝置或恢復座號</summary><label for="recoveryCode">老師提供的 8 碼換機碼</label><input id="recoveryCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="輸入換機碼，再選原座號"><p>使用原座號和換機碼即可恢復角色與進度。</p></details>
     </section>`);
   $('vehicleBar').insertAdjacentHTML('beforebegin', `
-    <section id="teamPanel" hidden aria-label="本組狀態"><div class="teamHeading"><div><span id="roomBadge"></span><h2 id="teamName"></h2></div><div id="personalProgress"></div></div><div id="personalAbility" hidden aria-live="polite"></div><ol id="teamMembers" aria-label="組員操作順序"></ol><div class="teamTurnRow"><strong id="turnNotice" role="status"></strong><button id="refreshClass" type="button">重新連線</button></div></section>`);
+    <section id="teamPanel" hidden aria-label="本組狀態"><div class="teamHeading"><div><span id="roomBadge"></span><h2 id="teamName"></h2></div><div id="personalProgress"></div></div><div id="personalAbility" hidden aria-live="polite"></div><ol id="teamMembers" aria-label="組員操作順序"></ol><div class="teamTurnRow"><strong id="turnNotice" role="status"></strong><button id="reviewTurn" type="button" hidden></button><button id="refreshClass" type="button">重新連線</button></div></section>`);
   $('questionCard').insertAdjacentHTML('afterbegin', '<div id="teamQuestionNotice" hidden role="status"></div>');
   $('eventChoice').insertAdjacentHTML('afterend', '<section id="abilityPanel" hidden aria-label="角色能力選擇"></section><div id="questionAbility" hidden role="status"></div>');
   $('regCharacters').insertAdjacentHTML('afterend', '<div id="regAbility" hidden aria-live="polite"></div>');
@@ -176,7 +177,7 @@
       regGrade = Math.floor(roomInfo.classId / 100);
       regClass = roomInfo.classId % 100;
     }
-    base.renderReg();
+    base.renderReg(wantsOnline ? roomInfo?.capacity : 0);
     updateQuickResume();
     $('roomEntry').hidden = !wantsOnline;
     $('regGrades').closest('.regGroup').hidden = wantsOnline;
@@ -218,6 +219,8 @@
       roomInfo = result.room;
       if (recoverySeat) { regSeat = recoverySeat; recoverySeat = 0; }
       $('roomInfo').textContent = `${roomInfo.classId} 班｜${roomInfo.title}｜${roomInfo.assetMode === 'individual' ? '每題換人・個人資產' : '舊合作場次・共用資產'}｜${statusNames[roomInfo.status]}｜已加入 ${result.joined}／${roomInfo.capacity} 人`;
+      if (roomInfo.assetMode === 'individual' && ['active','paused'].includes(roomInfo.status) && result.joined < roomInfo.capacity)
+        $('roomInfo').textContent += '｜仍可加入，系統會安排組別';
       if (roomInfo.firstLapRequired) $('roomInfo').textContent += '｜繞完自己的第一圈後可買地';
       if (roomInfo.cardEdition === 158) $('roomInfo').textContent += '｜每完成一圈 ＋20 幣';
       renderReg();
@@ -312,6 +315,22 @@
     const hit = state.lastCardHit;
     const newHit = hit && !options.reconnect && remote && !changedGroup && !changedStage && remote.player.id === state.player.id &&
       remote.room.id === state.room.id && remote.lastCardHit?.id !== hit.id;
+    if (state.side) {
+      const until = performance.now() + state.side.remainingMs;
+      state.side.until = remote?.pending?.id === state.pending.id && remote.side ? Math.min(until, remote.side.until) : until;
+    }
+    // The committed next player goes straight to the live dice. Keep the
+    // previous question and explanation available from the turn panel.
+    const incoming = state.room.sidePlay && state.room.status === 'active' &&
+      !state.pending && state.group?.activePlayerId === state.player.id &&
+      state.lastAnswer && state.lastAnswer.stage === state.room.stage &&
+      state.lastAnswer.playerId !== state.player.id && !options.deferView &&
+      !animating && !heldFeedback && (options.reconnect || remote?.group?.activePlayerId !== state.player.id);
+    if (incoming) {
+      dismissedFeedback = state.lastAnswer.turnId;
+      clearTimeout(sideTimer);
+      $('overlay').hidden = true;
+    }
     remote = state; connected = true; connectionError = '';
     if (justEnded) globalThis.NASound?.stopAll();
     if (state.room.status === 'ended' && isIndividual()) { heldFeedback = null; dismissedFeedback = state.lastAnswer?.turnId || ''; }
@@ -321,7 +340,7 @@
     ui.applyOnline(state, !animating && !options.keepPosition && !holdingEvent, selectedDice);
     globalThis.NAClassroomScene?.setRound(state.group?.sceneRound);
     if (state.room.status !== 'active' || !myTurn() || state.pending) $('garage').hidden = true;
-    sync();
+    if (!incoming) sync();
     if (!animating && !options.deferView) { render(); reconcileView(); showMissedTolls(state); }
     if (newHit && state.room.status === 'active' && !document.hidden) {
       ui.notice(hit.title + '｜' + hit.detail);
@@ -361,7 +380,7 @@
 
   function schedulePoll() {
     stopPolling();
-    if (!active() || document.hidden || pollFailures === Infinity) return;
+    if (!active() || remote.room.status === 'ended' || document.hidden || pollFailures === Infinity) return;
     pollTimer = setTimeout(() => refreshState({ background: true }), remote.watch && !pollFailures && !mutation
       ? 25 + Math.random() * 40 : pollDelay(remote, pollFailures));
   }
@@ -406,6 +425,42 @@
   window.addEventListener('offline', () => { if (active()) { connected = false; sync(); } });
 
   function seatOf(id) { return remote?.group?.members.find(p => p.id === id)?.seat; }
+  // Keep the countdown local. No polling or board redraw on a clock tick.
+  function paintSide() {
+    clearTimeout(sideTimer);
+    if (!remote?.side || phase !== 'question' || $('overlay').hidden || !connected ||
+        remote.room.status !== 'active' || displayedQuestionTurnId !== remote.pending?.id ||
+        displayedQuestionRevision !== remote.pending?.questionRevision) return;
+    const {side,pending} = remote;
+    const seconds = Math.max(0, Math.ceil((side.until - performance.now()) / 1000));
+    const attempt = sideAttempt?.id === pending.id ? sideAttempt : null;
+    const picked = side.picked ?? attempt?.option;
+    const locked = picked != null || !seconds;
+    $('teamQuestionNotice').textContent = side.picked != null ? '已旁答，等待主答揭曉' :
+      attempt ? attempt.message : seconds ? '旁答答對 ＋2 幣 · ' + seconds + ' 秒 · 主答送出即截止' : '旁答時間到，等待主答';
+    for (const b of $('opts').children) {
+      b.disabled = locked;
+      b.classList.toggle('sideSelected', Number(b.dataset.index) === picked);
+    }
+    if (!locked) sideTimer = setTimeout(paintSide, Math.max(20, side.until - performance.now() - (seconds-1)*1000));
+  }
+  async function submitSide(optionIndex) {
+    const {side,pending} = remote;
+    if (phase !== 'question' || !connected || remote.room.status !== 'active' || pending?.status !== 'question' ||
+        displayedQuestionTurnId !== pending.id || displayedQuestionRevision !== pending.questionRevision ||
+        side.picked != null || sideAttempt?.id === pending.id || performance.now() >= side.until) return;
+    const attempt = sideAttempt = { id: pending.id, option:optionIndex, message:'正在送出旁答…' };
+    paintSide();
+    try {
+      await api('/api/student/side', { body: { requestId:uuid(), index:side.index, groupIndex:side.groupIndex,
+        turnId:pending.id, questionRevision:pending.questionRevision, optionIndex } });
+      attempt.message = '已旁答，等待主答揭曉';
+    } catch (err) {
+      attempt.message = err.code === 'side_closed' ? '旁答已截止或已送出' : '連線中斷，請重新連線確認旁答';
+      if (remote?.pending?.id === pending.id && err.code !== 'side_closed') refreshState();
+    }
+    if (remote?.pending?.id === pending.id) paintSide();
+  }
   function turnText() {
     if (!connected) return connectionError || '連線中斷，重新連線後繼續。';
     if (remote.room.status === 'lobby') return '等待老師開始。組別在開局前仍可能調整。';
@@ -476,6 +531,19 @@
     }
     $('turnNotice').textContent = remote.pending?.status === 'property' && !myTurn() ? `等待 ${seatLabel(remote.pending.seat)}處理土地` : turnText();
     globalThis.NAPropertyUI?.setDecisionEnabled(mayAct());
+    const review = $('reviewTurn');
+    review.hidden = !(remote.room.sidePlay && mayAct() && !remote.pending && !heldFeedback &&
+      remote.lastAnswer?.turnId && dismissedFeedback === remote.lastAnswer.turnId &&
+      remote.lastAnswer.stage === remote.room.stage && remote.lastAnswer.playerId !== player.id);
+    if (!review.hidden) {
+      const side = remote.sideResult?.turnId === remote.lastAnswer.turnId && remote.sideResult;
+      review.textContent = (side ? side.reward ? '旁答 ＋2 幣' : '旁答未答對' : '上一題') + ' · 看解析';
+      review.classList.toggle('sideReward', !!side);
+      review.onclick = () => {
+        if (mayAct() && !remote.pending && !heldFeedback && remote.lastAnswer?.turnId === dismissedFeedback)
+          presentFeedback(remote.lastAnswer, true);
+      };
+    }
     $('refreshClass').hidden = connected && !requestRetry;
     $('refreshClass').disabled = mutation || polling;
     $('refreshClass').textContent = requestRetry ? '重試並確認進度' : '重新連線';
@@ -512,6 +580,7 @@
         b.disabled = !mayAct() || answered || !displayedQuestionRevision
           || (remote.pending?.status === 'revision' && Number(b.dataset.index) === remote.pending.revision?.firstSelectedIndex);
       });
+      if (remote.side) paintSide();
       if (phase === 'event' && remote.pending?.status === 'choice') Array.from($('eventChoice').children).forEach(b => { b.disabled = !mayAct(); });
       if (phase === 'ability') {
         $('abilityPanel').setAttribute('aria-busy', String(mutation || animating));
@@ -645,8 +714,8 @@
       pending.landLocked ? '完成自己的第一圈後才可買地' : ''
     ].filter(Boolean).join(' · ');
     showQuestion(pending.question, note);
-    // All members see the same option order for discussion. Indices stay original.
-    Array.from($('opts').children).sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index)).forEach(b => $('opts').append(b));
+    // Keep the independent shuffle in side play. Scoring uses original indices.
+    if (!remote.room?.sidePlay) Array.from($('opts').children).sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index)).forEach(b => $('opts').append(b));
     presentQuestionAbility(pending);
     displayedQuestionRevision = pending.questionRevision; displayedQuestionTurnId = pending.id;
     viewKey = questionViewKey(pending); busy = true; sync();
@@ -697,6 +766,10 @@
       const owner = remote.group?.members?.find(member => member.id === answerData.playerId);
       const info = abilityInfo(owner?.character ?? (answerData.playerId === remote.player?.id ? remote.player.character : -1));
       $('feedback').append(make('p', 'abilityUnlocked', `${who}連續答對兩題！${info?.name || '角色能力'}已就緒，下次輪到本人時生效。`));
+    }
+    if (remote.sideResult?.turnId === answerData.turnId) {
+      const side = remote.sideResult;
+      $('feedback').prepend(make('p', 'sideReward', side.reward ? '你的旁答答對了！ ＋2 幣' : '你的旁答未答對，不扣幣'));
     }
     if (isCyclic()) $('feedback').append(make('p', 'nextTurnFeedback', turnText()));
     $('continue').textContent = isCyclic()
@@ -1051,6 +1124,7 @@
   };
   answer = function (optionIndex) {
     if (!active()) return base.answer(optionIndex);
+    if (remote.side) return submitSide(optionIndex);
     if (!mayAct() || answered || !['question', 'revision'].includes(remote.pending?.status)) return;
     if (remote.pending.status === 'revision' && optionIndex === remote.pending.revision?.firstSelectedIndex) return;
     if (!displayedQuestionRevision || displayedQuestionTurnId !== remote.pending.id || displayedQuestionRevision !== remote.pending.questionRevision) {

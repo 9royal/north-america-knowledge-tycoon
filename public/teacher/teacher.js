@@ -51,6 +51,7 @@
   }
   function loseAuth() {
     state.authenticated = false; state.fresh = false; state.recovery = null;
+    if ($('groupAssets').open) $('groupAssets').close();
     globalThis.NAHonorShow?.close();
     state.snapshotSequence++;
     resetStudentHistory();
@@ -78,13 +79,16 @@
     } finally { clearTimeout(timer); }
   }
   function reportError(error, isSnapshot = false) {
-    if (isSnapshot) state.fresh = false;
+    if (isSnapshot) {
+      state.fresh = false;
+      if ($('groupAssets').open) $('assetSync').textContent = '連線中斷，顯示上次同步的財產';
+    }
     if (!error.status || error.status >= 500) setConnection(error.status ? 'error' : 'offline');
     notice(error.message || '無法更新，請稍後再試。', error.status !== 401);
     updateControls();
   }
   function selectedClassId() { return state.grade * 100 + state.classNumber; }
-  function capacity() { return state.grade <= 6 ? 30 : 31; }
+  function capacity() { return 40; }
   function renderClassPicker() {
     $('gradeButtons').replaceChildren(); $('classButtons').replaceChildren();
     for (let grade = 1; grade <= 9; grade++) {
@@ -143,6 +147,7 @@
     catch (error) { if (sequence === state.snapshotSequence) { reportError(error, true); if (!state.room) { $('noRoom').querySelector('h2').textContent = '目前無法載入場次'; $('noRoom').querySelector('p').textContent = '請重新連線，或從左側選擇其他場次。'; } } }
   }
   async function selectRoom(id) {
+    if ($('groupAssets').open) $('groupAssets').close();
     globalThis.NAHonorShow?.close();
     if (state.busy) return; state.selectedRoomId = String(id); state.room = null; state.players = []; state.groups = []; state.fresh = false; seatClassId = null; state.recovery = null; state.groupCountDirty = false; groupAttempt = null;
     if ($('studentDialog').open) $('studentDialog').close();
@@ -169,6 +174,7 @@
   function showAssetAwards() {
     if (!state.authenticated || !state.fresh || state.room?.status !== 'ended' || !isIndividualRoom()) return;
     if ($('studentDialog').open) $('studentDialog').close();
+    if ($('groupAssets').open) $('groupAssets').close();
     globalThis.NAHonorShow?.open({ room: state.room, players: state.players, groups: state.groups });
   }
   function renderRoom() {
@@ -181,9 +187,9 @@
     $('nextStage').textContent = individual ? '開始新段落' : '開啟下一局';
     $('nextStage').title = individual ? '重設本段計數，各組從原輪序第 1 位開始；保留個人資產。平常輪流會自動繼續，不需按此按鈕。' : '重設每人兩次配額，保留小組資產。';
     $('joinUrl').value = new URL('/game/index.html?room=' + encodeURIComponent(room.code || ''), location.origin).href;
-    const rules = room.rules || {}; $('roomRules').textContent = (individual ? '個人答對獲得 ' : '答對為本組獲得 ') + number(rules.reward) + ' 幣 · 雪地摩托車 ' + number(rules.snowmobilePrice) + ' 幣 · 吉普車 ' + number(rules.jeepPrice) + ' 幣';
+    const rules = room.rules || {}; $('roomRules').textContent = (room.sidePlay ? '旁答 2 幣（20 秒內，主答送出即截止） · ' : '') + (individual ? '個人答對獲得 ' : '答對為本組獲得 ') + number(rules.reward) + ' 幣 · 雪地摩托車 ' + number(rules.snowmobilePrice) + ' 幣 · 吉普車 ' + number(rules.jeepPrice) + ' 幣';
     const help = individual
-      ? { lobby: '請先讓全班報到並確認分組。每人保留自己的角色、位置、遊戲幣與載具；開局後名單與輪序固定。', active: '各組同時進行。當值者擲骰並答一題後換下一位，輪完自動接下一輪，直到教師暫停或結束；不需為每一輪開新段落。', paused: '目前已暫停。學生暫時不能擲骰、作答或換車；繼續遊戲後從原當值者接續。', ended: '這個場次已結束，不能再擲骰或開始新段落，仍可查看及匯出紀錄。' }
+      ? { lobby: '請先讓全班報到並確認分組。每人保留自己的角色、位置、遊戲幣與載具；開局後仍可加入，原有組員的輪序不變。', active: '各組同時進行。當值者擲骰並答一題後換下一位，輪完自動接下一輪，直到教師暫停或結束；不需為每一輪開新段落。', paused: '目前已暫停。學生暫時不能擲骰、作答或換車；繼續遊戲後從原當值者接續。', ended: '這個場次已結束，不能再擲骰或開始新段落，仍可查看及匯出紀錄。' }
       : { lobby: '舊版合作場次：請確認分組，開局後名單、輪序與共用角色固定。使用個人載具規則請建立新場次。', active: '舊版合作場次：每位組員依序完成兩輪，每人每局 2 次；同組共用角色、遊戲幣與載具。', paused: '舊版合作場次已暫停，繼續遊戲後依原規則接續。', ended: '這個舊版合作場次已結束，仍可查看及匯出紀錄。' };
     $('phaseHelp').textContent = help[room.status] || '';
     $('groupRule').textContent = individual ? '每位組員擲骰並完成一題後，立刻輪到下一位；全組輪完自動接下一輪。角色、位置、遊戲幣與載具各自保留，直到教師暫停或結束。' : '舊版合作場次依原規則進行兩輪，每人每局共 2 次；同組保留既有共用角色、遊戲幣、載具與位置。要使用個人載具規則，請建立新場次。';
@@ -198,11 +204,38 @@
     $('classProgress').setAttribute('aria-label', individual ? '本段至少作答一次的人數' : '本局完成人數'); $('classProgress').setAttribute('aria-valuemax', String(Math.max(joined, 1))); $('classProgress').setAttribute('aria-valuenow', String(Math.min(counted, joined))); $('progressFill').style.width = (joined ? Math.min(100, counted / joined * 100) : 0) + '%';
     renderGroups(); renderSeats(); updateControls();
   }
+  function renderAssets(id) {
+    const group = state.groups.find(g => g.id === id);
+    const dialog = $('groupAssets');
+    if (!group || !isIndividualRoom()) { if (dialog.open) dialog.close(); return; }
+    dialog.dataset.groupId = id;
+    const members = groupMembers(group);
+    $('groupAssetsTitle').textContent = group.name + ' · ' + members.length + ' 人財產明細';
+    $('assetSync').textContent = $('lastSync').textContent;
+    const money = n => Number.isSafeInteger(n) ? n.toLocaleString('zh-TW') + ' 幣' : '—';
+    $('groupAssetRows').replaceChildren(...members.map(p => {
+      const tr = element('tr');
+      const seat = element('th', '', seatLabel(p.seat) + ' 號');
+      seat.scope = 'row';
+      const art = element('img'); art.src = imagePath(p.character,p.vehicle); art.alt = '';
+      seat.append(art);
+      const total = globalThis.NAAssetHonors?.total(state.room,p) ?? p.totalAssets;
+      const plots = element('td','',money(p.propertyValue));
+      if (p.landCount != null) plots.append(element('small','',p.landCount + ' 塊地 · ' + p.houseCount + ' 棟房'));
+      const vehicle = element('td','',money(p.vehicleValue));
+      vehicle.append(element('small','',vehicleNames[p.vehicle] || '滑板車'));
+      const perks = p.perks || {};
+      const coupons = [perks.pass && '免過路費 ×' + perks.pass, perks.build && '建屋半價', perks.vehicle && '購車' + (perks.vehicle === 50 ? '半價' : '八折')].filter(Boolean);
+      tr.append(seat,element('td','asset-total',money(total)),element('td','',money(p.coins)),plots,vehicle,element('td','',coupons.join('、') || '—'));
+      return tr;
+    }));
+  }
   function renderGroups() {
     const room = state.room; if (!room) return;
     const individual = isIndividualRoom(room);
+    const focused = document.activeElement?.dataset?.assetGroup;
     $('groupCards').replaceChildren(); $('groupsEmpty').hidden = state.groups.length > 0;
-    $('groupSummary').textContent = state.players.length + ' 人已加入 · 設定 ' + number(room.requestedGroupCount, number(room.groupCount, 6)) + ' 組 · 實際 ' + number(room.actualGroupCount, state.groups.length) + ' 組'; $('groupLock').textContent = room.status === 'lobby' ? '開局前可重抽' : '組別已固定';
+    $('groupSummary').textContent = state.players.length + ' 人已加入 · 設定 ' + number(room.requestedGroupCount, number(room.groupCount, 6)) + ' 組 · 實際 ' + number(room.actualGroupCount, state.groups.length) + ' 組'; $('groupLock').textContent = room.status === 'lobby' ? '開局前可重抽' : individual && room.status !== 'ended' && state.players.length < room.capacity ? '可中途加入' : '組別已固定';
     $('groupForm').hidden = room.status !== 'lobby';
     if (!state.groupCountDirty && document.activeElement !== $('lobbyGroupCount')) $('lobbyGroupCount').value = String(number(room.groupCount, 6));
     for (const [index, group] of state.groups.entries()) {
@@ -221,13 +254,24 @@
       const character = owner?.character ?? (!individual && room.status === 'lobby' ? members[0]?.character : null);
       top.append(info); if (characterKey(character)) { const art = element('img', 'group-art'); art.src = imagePath(character, owner?.vehicle); art.alt = individual ? seatLabel(owner.seat) + ' 號的角色與載具' : '本組共用角色與載具'; top.append(art); } card.append(top);
       const chips = element('div', 'member-chips'); for (const [order, player] of members.entries()) { const chip = element('span', 'member-chip', (order + 1) + '｜' + seatLabel(player.seat) + ' 號'); chip.classList.toggle('current', !complete && (room.status === 'lobby' ? order === 0 : player.id === group.activePlayerId)); chips.append(chip); } card.append(chips);
-      const roundText = room.status === 'lobby' ? '依上列順序輪流' : '第 ' + number(group.round, 1) + ' 輪'; card.append(element('p', 'group-progress', roundText + (individual ? ' · 本段已答 ' + answered + ' 題' : ' · 本局 ' + answered + '／' + total + ' 題'))); $('groupCards').append(card);
+      const roundText = room.status === 'lobby' ? '依上列順序輪流' : '第 ' + number(group.round, 1) + ' 輪'; card.append(element('p', 'group-progress', roundText + (individual ? ' · 本段已答 ' + answered + ' 題' : ' · 本局 ' + answered + '／' + total + ' 題')));
+      if (individual) {
+        const button = element('button','inspect-assets','查看全組財產 ›');
+        button.type = 'button'; button.dataset.assetGroup = group.id;
+        button.setAttribute('aria-label', group.name + ' 查看全組財產');
+        button.setAttribute('aria-haspopup','dialog');
+        button.addEventListener('click', () => { renderAssets(group.id); $('groupAssets').showModal(); });
+        card.append(button);
+      }
+      $('groupCards').append(card);
+      if (focused === group.id) card.querySelector('.inspect-assets')?.focus({preventScroll:true});
     }
+    if ($('groupAssets').open) renderAssets($('groupAssets').dataset.groupId);
   }
   function renderSeats() {
     if (!state.room) return;
     const grade = Math.floor(number(state.room.classId) / 100);
-    const maxSeat = grade < 6 ? 30 : grade === 6 ? 33 : 40;
+    const maxSeat = Math.max(state.room.capacity, grade < 6 ? 30 : grade === 6 ? 33 : 40);
     const individual = isIndividualRoom();
     $('rosterHelp').textContent = '座號 1–' + maxSeat + '，本場最多 ' + state.room.capacity + ' 人；個人紀錄分別保留。';
     if (seatClassId !== state.room.classId) {
@@ -252,16 +296,16 @@
     $('createFields').disabled = !can; $('refreshNow').disabled = state.busy; $('refreshRooms').disabled = state.busy;
     for (const button of document.querySelectorAll('.room-option')) button.disabled = state.busy;
     const visible = { start: status === 'lobby', pause: status === 'active', resume: status === 'paused' }; const allowed = { ...visible, start: status === 'lobby' && state.players.length > 0, end: status && status !== 'ended', next_stage: status === 'active' || status === 'paused' };
-    for (const button of document.querySelectorAll('[data-action]')) { button.disabled = !manage || !allowed[button.dataset.action]; button.hidden = Object.hasOwn(visible, button.dataset.action) && !visible[button.dataset.action]; }
+    for (const button of document.querySelectorAll('[data-action]')) { if (button.dataset.action === 'end') button.textContent = state.busy && actionAttempt?.action === 'end' ? '結束中…' : '結束場次'; button.disabled = !manage || !allowed[button.dataset.action]; button.hidden = Object.hasOwn(visible, button.dataset.action) && !visible[button.dataset.action]; }
     $('showAssetAwards').disabled = !manage || status !== 'ended';
     $('exportCsv').disabled = !manage; $('copyCode').disabled = !state.room; $('copyJoinUrl').disabled = !state.room; $('lobbyGroupCount').disabled = !manage || status !== 'lobby'; $('shuffleGroups').disabled = !manage || status !== 'lobby';
     $('issueRecovery').disabled = !manage || !state.selectedPlayerId; $('issueRecovery').textContent = state.busy ? '處理中…' : '產生新的換機碼'; $('createRoom').textContent = state.busy ? '處理中…' : '建立場次';
   }
   async function createRoom(event) {
     event.preventDefault(); if (state.busy || !state.connected) return; $('createError').hidden = true;
-    const rules = { reward: Number($('reward').value), snowmobilePrice: Number($('snowmobilePrice').value), jeepPrice: Number($('jeepPrice').value) };
+    const rules = { reward: $('sidePlay').checked ? 10 : Number($('reward').value), snowmobilePrice: Number($('snowmobilePrice').value), jeepPrice: Number($('jeepPrice').value) };
     if (rules.snowmobilePrice < rules.reward || rules.jeepPrice < rules.snowmobilePrice) { $('createError').textContent = '雪地摩托車價格不得低於答對獎金，吉普車價格不得低於雪地摩托車。'; $('createError').hidden = false; return; }
-    const body = { title: $('roomTitle').value.trim(), classId: selectedClassId(), capacity: capacity(), groupCount: Number($('createGroupCount').value), economyEnabled: true, cardEdition: 158, rules };
+    const body = { title: $('roomTitle').value.trim(), classId: selectedClassId(), capacity: capacity(), groupCount: Number($('createGroupCount').value), economyEnabled: true, cardEdition: 158, sidePlay: $('sidePlay').checked, rules };
     if (!body.title) { $('roomTitle').focus(); return; }
     const fingerprint = JSON.stringify(body); if (!createAttempt || createAttempt.fingerprint !== fingerprint) createAttempt = { fingerprint, body: { ...body, requestId: uuid() } };
     state.busy = true; updateControls();
@@ -269,14 +313,27 @@
     catch (error) { if (error.status >= 400 && error.status < 500) createAttempt = null; $('createError').textContent = error.message; $('createError').hidden = false; reportError(error); }
     finally { state.busy = false; updateControls(); }
   }
+  async function confirmEnd(id, body) {
+    const path = '/api/teacher/rooms/' + encodeURIComponent(id);
+    const send = () => request(path + '/action', {body});
+    try { return await send(); }
+    catch (error) {
+      if (error.status && error.status < 500 && error.code !== 'revision_conflict') throw error;
+      notice('正在確認結束狀態，請稍候。',false);
+      const current = await request(path);
+      if (current.room.status === 'ended') return current;
+      // A missing reply never creates a second operation.
+      return send();
+    }
+  }
   async function roomAction(action) {
     if (!state.room || state.busy || !state.fresh) return; const id = state.room.id;
     if (action === 'end' && !window.confirm('確定結束這個場次？\n結束後學生不能再擲骰，也不能' + (isIndividualRoom() ? '開始新段落' : '開啟下一局') + '。既有紀錄仍可查看與匯出。')) return;
     if (!actionAttempt || actionAttempt.roomId !== id || actionAttempt.action !== action) actionAttempt = { roomId: id, action, beforeStatus: state.room.status, beforeStage: number(state.room.stage), body: { action, requestId: uuid() } };
-    state.busy = true; updateControls();
+    state.busy = true; state.snapshotSequence++; updateControls();
     try {
       let data;
-      try { data = await request('/api/teacher/rooms/' + encodeURIComponent(id) + '/action', { body: actionAttempt.body }); }
+      try { data = action === 'end' ? await confirmEnd(id, actionAttempt.body) : await request('/api/teacher/rooms/' + encodeURIComponent(id) + '/action', { body: actionAttempt.body }); }
       catch (error) {
         if (action !== 'next_stage' || error.code !== 'participants_incomplete') throw error;
         actionAttempt = null;
@@ -412,7 +469,7 @@
       return;
     }
     if (!state.authenticated || state.polling || state.busy) return; state.polling = true;
-    try { if (manual || Date.now() - state.lastRoomsSync > 30000 || !state.selectedRoomId) await loadRooms(); if (state.selectedRoomId) await loadSnapshot(); if (manual && state.connected && (!state.selectedRoomId || state.fresh)) clearNotice(); }
+    try { if (manual || Date.now() - state.lastRoomsSync > 30000 || !state.selectedRoomId) await loadRooms(); if (state.selectedRoomId && (manual || state.room?.status !== 'ended' || !state.fresh)) await loadSnapshot(); if (manual && state.connected && (!state.selectedRoomId || state.fresh)) clearNotice(); }
     catch (error) { reportError(error, true); } finally { state.polling = false; }
   }
   const recessSelected = () => location.hash === '#recess';
@@ -433,7 +490,8 @@
     state.snapshotSequence++;
     $('workspace').hidden = recessSelected();
     if (recessSelected()) {
-      globalThis.NAHonorShow?.close();
+      if ($('groupAssets').open) $('groupAssets').close();
+    globalThis.NAHonorShow?.close();
       if ($('studentDialog').open) $('studentDialog').close();
       return window.NARecessPanel.open(request, state.recessAllowed);
     }
@@ -461,6 +519,12 @@
       await switchPanel();
     } catch (error) { $('loadingPanel').hidden = true; if (!state.authenticated) { $('authPanel').hidden = false; window.NAGoogleLogin?.authenticated(false); } reportError(error); }
   }
+  function setAnswerReward() {
+    $('reward').readOnly = $('sidePlay').checked;
+    if ($('sidePlay').checked) $('reward').value = '10';
+  }
+  $('sidePlay').addEventListener('change', setAnswerReward);
+  setAnswerReward();
   renderClassPicker();
   $('roomTitle').addEventListener('input', () => { state.titleTouched = true; }); $('createForm').addEventListener('submit', createRoom); $('createGroupCount').addEventListener('input', renderGroupEstimate);
   $('showAssetAwards').addEventListener('click', showAssetAwards);

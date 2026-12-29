@@ -24,7 +24,12 @@ export async function waitForTurn(cache, key, revision, next, signal, sleep = ms
     for (let i = 0; i < limit && Date.now() < deadline; i++) {
       if (signal?.aborted) return 'cancelled';
       const hint = await cache.match(key);
-      if (hint && Number(await hint.text()) > revision) return 'signal';
+      if (hint) {
+        const version = hint.headers.get('X-NA-Delivery');
+        if (version && Number(version) > revision) return hint;
+        if (!version && Number(await hint.text()) > revision) return 'signal';
+        if (version) await hint.body?.cancel();
+      }
       if (i + 1 < limit) await sleep(reading ? 90 : next ? 70 : i < 12 ? 350 : 98);
     }
     return 'timeout';

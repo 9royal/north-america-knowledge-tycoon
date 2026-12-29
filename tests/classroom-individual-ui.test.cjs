@@ -151,7 +151,7 @@ test('classroom character selection plays voice immediately and explains the abi
     NACharacterVoice: { select(index) { selections.push({ index, priorTile: $('regCharacters').children[index] }); } }
   });
   vm.runInContext(read('public/game/character-abilities.js')
-    + section(legacySource, 'function renderReg(){', "$('changeIdentity').onclick=")
+    + section(legacySource, 'function renderReg(classroomCapacity=0){', "$('changeIdentity').onclick=")
     + '\nconst base = { renderReg };\n'
     + section(onlineSource, '  function renderRegistrationAbilities(', '  async function lookupRoom()'), context);
   context.renderReg();

@@ -38,8 +38,21 @@
       const ranking = rank(room, players.filter(p => ids.has(p.id)));
       return { name: group.name, ranking, winners: ranking.filter(p => p.rank === 1), complete: ranking.length > 0 && ranking.every(p => p.rank !== null) };
     }).filter(group => group.ranking.length);
-    return { groups: groupSlides, classRank, champion: classRank.filter(p => p.rank === 1),
-      runnerUp: classRank.filter(p => p.rank === 2), complete: classRank.length > 0 && classRank.every(p => p.rank !== null) };
+    const brackets = new Map();
+    for (const group of groupSlides) {
+      const size = group.ranking.length;
+      if (!brackets.has(size)) brackets.set(size, new Set());
+      for (const row of group.ranking) brackets.get(size).add(row.id);
+    }
+    const divisions = [...brackets].sort(([a],[b]) => a-b).map(([size, ids]) => {
+      const ranking = rank(room, players.filter(p => ids.has(p.id)));
+      return { size, groupCount: ids.size / size, ranking, champion: ranking.filter(p => p.rank === 1),
+        runnerUp: ranking.filter(p => p.rank === 2), complete: ranking.every(p => p.rank !== null) };
+    });
+    const single = divisions.length === 1 ? divisions[0] : null;
+    return { groups: groupSlides, divisions, classRank: single ? classRank : [],
+      champion: single?.champion || [], runnerUp: single?.runnerUp || [],
+      complete: classRank.length > 0 && classRank.every(p => p.rank !== null) };
   }
   root.NAAssetHonors = Object.freeze({ total, rank, awards });
 })(globalThis);

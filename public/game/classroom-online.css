@@ -85,3 +85,10 @@ body.onlineClassroom #opts button.firstAttempt{border-style:dashed;border-color:
 @media(max-width:760px){#teamPanel{padding:12px}#teamName{font-size:1.25rem}#roomBadge{font-size:.875rem}#personalProgress{font-size:.9375rem}#teamMembers{gap:5px}#teamMembers li{padding:6px 8px;font-size:.875rem}.teamTurnRow{flex-wrap:wrap}#teamQuestionNotice{font-size:.9375rem}#roomEntry{padding:12px}.roomCodeRow{gap:7px}.roomCodeRow button{min-width:95px;padding:9px}.classroomEntry .modePicker button small{font-size:.8755rem}}
 @media(max-width:480px){.teamHeading{align-items:flex-start}#personalProgress{max-width:105px}body.onlineClassroom #roll{min-width:170px}#teamMembers li{gap:6px}#turnNotice{font-size:.9375rem}.roomCodeRow input{font-size:1.25rem;padding:10px}}
 @media(max-width:600px){.abilityChoices{grid-template-columns:1fr}.abilityChoices button{min-height:64px}.abilityIntro{font-size:1rem}#personalAbility{align-items:flex-start}#regAbility{font-size:.9375rem}}
+
+.onlineClassroom #opts button.sideSelected:disabled{opacity:1;outline:3px solid #097361;outline-offset:-3px;background:#dbf8ea;color:#164e45}
+.onlineClassroom .sideReward{padding:.35em .65em;border-radius:.55em;background:#ffecaa;color:#54320c;font-weight:800}
+
+body.classroom.widescreenGame #reviewTurn{display:block;width:100%;margin:3px 0 0;min-height:24px;padding:3px 4px;line-height:1.3;font-size:clamp(10px,1.15cqw,17px);font-weight:750;color:#17473f;background:#f4fcf5;border:1px solid #8aaea3;border-radius:7px;box-shadow:none}
+body.classroom.widescreenGame #reviewTurn.sideReward{background:#ffefb6;color:#624100;border-color:#e7bf51}
+body.classroom.widescreenGame #reviewTurn[hidden]{display:none}

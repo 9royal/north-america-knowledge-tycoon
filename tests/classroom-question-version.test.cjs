@@ -160,3 +160,22 @@ test('the displayed first answer forwards its ticket, never the second attempt',
     assert.equal(h.calls[0].body.answerTicket,status==='question'?'test-only':undefined);
   }
 });
+
+test('side answers lock on the first tap, use the original option and expire locally without polling', async () => {
+  let now=0, tick, calls=[];
+  const opts=[0,1].map(index=>({dataset:{index},classList:{toggle(){}}}));
+  const dom={opts:{children:opts},overlay:{hidden:false},teamQuestionNotice:{}};
+  const context={remote:{room:{status:'active'},pending:pending('v1'),side:{until:20000,index:3,groupIndex:0,picked:null}},
+    $:id=>dom[id],phase:'question',connected:true,displayedQuestionTurnId:'turn-1',displayedQuestionRevision:'v1',
+    performance:{now:()=>now},setTimeout:f=>{tick=f},clearTimeout:()=>{},uuid:()=> 'id',
+    api:async(path,req)=>calls.push([path,req.body.optionIndex])};
+  context.displayedQuestionRevision=context.remote.pending.questionRevision;
+  vm.runInNewContext('let sideTimer,sideAttempt;'+section('  function paintSide()', '  function turnText()'),context);
+  context.paintSide();assert.match(dom.teamQuestionNotice.textContent,/20 秒/);
+  now=20000;tick();await context.submitSide(0);
+  assert.ok(opts.every(x=>x.disabled));assert.equal(calls.length,0);
+  context.remote.side.until=30000;
+  await Promise.all([context.submitSide(1),context.submitSide(0)]);
+  assert.deepEqual(calls,[['/api/student/side',1]]);
+  assert.ok(opts.every(x=>x.disabled));assert.match(dom.teamQuestionNotice.textContent,/已旁答/);
+});

@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(__dirname, '../public/teacher/index.html'
 const boot = source.indexOf("  renderClassPicker();\n  $('roomTitle')");
 assert.ok(boot > 0, 'Teacher initialization boundary must exist');
 // Run the production render functions without starting network requests or polling.
-const production = source.slice(0, boot) + '\n  globalThis.teacher = { state, renderRoom, renderRooms, renderSeats, renderStudent, playerStatusText, nextStagePrompt, seatNodes, renderStudentHistory, resetStudentHistory, loadStudentHistory, setHistory: value => { studentHistory = value; }, getHistory: () => studentHistory };\n})();';
+const production = source.slice(0, boot) + '\n  globalThis.teacher = { state, renderRoom, renderRooms, renderSeats, renderAssets, confirmEnd, renderStudent, playerStatusText, nextStagePrompt, seatNodes, renderStudentHistory, resetStudentHistory, loadStudentHistory, setHistory: value => { studentHistory = value; }, getHistory: () => studentHistory };\n})();';
 
 class Element {
   constructor(tag = 'div') {
@@ -266,4 +266,31 @@ test('teacher request reads the authorized student endpoint and caches the room 
   await h.loadStudentHistory();
   assert.equal(calls, 2);
   assert.equal(h.getHistory().revision, 13);
+});
+
+test('clickable team assets reflect the refreshed individual values and coupons without fetching histories',()=>{
+  const h=harness();
+  Object.assign(h.state.players[0],{totalAssets:90,coins:20,landCount:1,houseCount:1,propertyValue:40,vehicleValue:30,perks:{pass:2}});
+  h.renderRoom();
+  assert.ok(findClass(h.$('groupCards'),'inspect-assets'));
+  h.renderAssets('group-one');
+  assert.match(h.$('groupAssetRows').textContent,/90 幣20 幣40 幣1 塊地 · 1 棟房30 幣.*免過路費 ×2/);
+  h.$('groupAssets').open=true;
+  h.state.players[0].totalAssets=120;h.renderRoom();
+  assert.match(h.$('groupAssetRows').textContent,/120 幣/);
+});
+
+test('a dropped end reply checks the saved status before issuing any retry',async()=>{
+  for(const status of ['active','ended']){
+    const posts=[];
+    const h=harness(fixture(),async (url,options)=>{
+      if(options.method==='POST'){
+        posts.push(JSON.parse(options.body).requestId);
+        if(posts.length===1)throw Error('lost reply');
+      }
+      return {ok:true,status:200,json:async()=>({ok:true,room:{status:options.method==='POST'?'ended':status}})};
+    });
+    assert.equal((await h.confirmEnd('test-room',{action:'end',requestId:'same'})).room.status,'ended');
+    assert.deepEqual(posts,status==='active'?['same','same']:['same']);
+  }
 });

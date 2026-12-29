@@ -103,12 +103,12 @@ function recordPoint(q){
 globalThis.addEventListener('storage',event=>{if(event.key===ledgerKey||event.key===null){refreshFlashPointSummary();syncFlashPoints()}});
 let regCharacter=-1;
 function openReg(mode='points'){if(busy||round>0)return;globalThis.NACharacterVoice?.clear();regMode=mode;regGrade=regClass=regSeat=0;regCharacter=-1;$('registration').hidden=false;renderReg()}
-function renderReg(){
+function renderReg(classroomCapacity=0){
  $('regWarning').textContent='';$('regTitle').textContent=regMode==='trial'?'自由冒險':'冒險家報到';$('regHelp').textContent=regMode==='trial'?'選擇年級與角色・不記錄書展點數':'選擇自己的班級座號與角色';$('regPoints').classList.toggle('active',regMode==='points');$('regFree').classList.toggle('active',regMode==='trial');$('classGroup').hidden=$('seatGroup').hidden=regMode==='trial';
  function fill(id,n,label,current,fn){const host=$(id);host.replaceChildren();if(!n){const p=document.createElement('div');p.className='regPlaceholder';p.style.gridColumn='1/-1';p.textContent=id==='regClasses'?'先選擇年級':'先選擇班級';host.append(p);return}for(let i=1;i<=n;i++){let b=document.createElement('button');b.textContent=label(i);b.classList.toggle('selected',current===i);b.setAttribute('aria-pressed',current===i);b.onclick=()=>fn(i);host.append(b)}}
  fill('regGrades',9,i=>i,regGrade,i=>{if(regGrade!==i){regGrade=i;regClass=regSeat=0}renderReg()});
  fill('regClasses',regGrade?classCount(regGrade):0,i=>regGrade*100+i,regClass,i=>{if(regClass!==i){regClass=i;regSeat=0}renderReg()});
- fill('regSeats',regClass?seatCount(regGrade):0,i=>String(i).padStart(2,'0'),regSeat,i=>{regSeat=i;renderReg()});
+ fill('regSeats',regClass?Math.max(seatCount(regGrade),Number.isInteger(classroomCapacity)?classroomCapacity:0):0,i=>String(i).padStart(2,'0'),regSeat,i=>{regSeat=i;renderReg()});
  const host=$('regCharacters');host.replaceChildren();chars.forEach((name,i)=>{let b=document.createElement('button');b.className='regAvatar'+(regCharacter===i?' selected':'');b.setAttribute('aria-pressed',regCharacter===i);let im=document.createElement('img');im.src=ASSETS.sprites[i][1];im.alt='';let label=document.createElement('span');label.textContent=name;b.append(im,label);b.onclick=()=>{const hadFocus=document.activeElement===b;regCharacter=i;globalThis.NACharacterVoice?.select(i);renderReg();if(hadFocus)host.children[i]?.focus()};host.append(b)});
  const ready=regGrade>0&&regCharacter>=0&&(regMode==='trial'||(regClass>0&&regSeat>0));$('regConfirm').disabled=!ready;
  const identity=regMode==='trial'?(regGrade?regGrade+' 年級・自由試玩':'選擇年級'):regSeat?`${regGrade*100+regClass} 班 ${String(regSeat).padStart(2,'0')} 號`:regClass?`${regGrade*100+regClass} 班・選擇座號`:regGrade?`${regGrade} 年級・選擇班級`:'選擇班級座號';$('regPath').textContent=identity+(regCharacter>=0?' ｜ '+chars[regCharacter]:'');

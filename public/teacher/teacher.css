@@ -30,3 +30,22 @@
 #teacherMusicControls button:not(:disabled) { background:#ffd077; color:#103344; }
 #awardsVolume { width:clamp(72px,9vw,130px); accent-color:#ffcf76; }
 #awardsMusic[aria-pressed="true"] { background:#ffda94; color:#153b46; }
+
+.group-card{position:relative}
+.inspect-assets{display:block;border:0;background:transparent;color:var(--navy-mid);font-weight:800;margin:9px 0 0;padding:0;cursor:pointer}
+.inspect-assets::after{content:"";position:absolute;inset:0;border-radius:14px}
+.inspect-assets:hover::after,.inspect-assets:focus-visible::after{box-shadow:inset 0 0 0 3px var(--group-color)}
+#groupAssets{width:min(920px,96vw);max-width:96vw;max-height:88dvh;background:var(--paper);color:var(--navy);border:0;border-radius:20px;box-shadow:0 20px 64px #00182470;padding:0}
+#groupAssets::backdrop{background:#061e30aa}
+.asset-head{display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--navy);color:var(--cream);padding:19px 24px}
+.asset-head h2,.asset-head p,.asset-foot{margin:0}
+.asset-head p{color:var(--gold-light);font-size:14px;margin-top:4px}
+.asset-scroll{overflow:auto;max-height:58dvh}
+#groupAssets table{border-collapse:collapse;width:100%;min-width:680px;text-align:left;font-variant-numeric:tabular-nums}
+#groupAssets th,#groupAssets td{padding:10px 14px;border-bottom:1px solid var(--line)}
+#groupAssets thead th{position:sticky;top:0;background:var(--cream)}
+#groupAssets tbody tr:nth-child(even){background:#f7f4eb}
+#groupAssets img{width:54px;height:50px;object-fit:contain;vertical-align:middle;margin-left:5px}
+#groupAssets small{display:block;color:var(--muted);margin-top:3px}
+.asset-total{font-weight:900;color:var(--green);font-size:18px}
+.asset-foot{padding:16px 22px;color:var(--muted);font-size:14px}
