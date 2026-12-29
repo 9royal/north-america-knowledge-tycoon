@@ -10,7 +10,7 @@
   const resumeKey = 'NA_classroom_recent_v158';
   let roomInfo = null, remote = null, credential = null;
   let connected = true, mutation = false, animating = false, joining = false, polling = false;
-  let sideTimer, sideAttempt;
+  let sideTimer, sideAttempt, readingRequest;
   let selectedDice = 1, viewKey = '', heldFeedback = null, dismissedFeedback = '';
   let displayedQuestionRevision = '', displayedQuestionTurnId = '';
   let requestRetry = null, pollTimer = null, lookupGeneration = 0, joinAttempt = null, connectionError = '';
@@ -130,7 +130,7 @@
   $('resumeClassroom').onclick = () => resumeClassroom(recentCredential(normalizeCode($('roomCode').value)));
   async function api(path, options = {}) {
     const controller = options.controller || new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timeout = setTimeout(() => controller.abort(), typeof options.watch === 'string' && options.watch.split('.')[1] === '9' ? 24500 : 15000);
     const headers = { Accept: 'application/json', 'X-NA-Classroom-Version': '15' };
     const token = options.token === undefined ? credential?.token : options.token;
     if (options.watch) headers['X-NA-Watch'] = options.watch;
@@ -315,9 +315,15 @@
     const hit = state.lastCardHit;
     const newHit = hit && !options.reconnect && remote && !changedGroup && !changedStage && remote.player.id === state.player.id &&
       remote.room.id === state.room.id && remote.lastCardHit?.id !== hit.id;
+    if (state.reading) {
+      const remaining = state.reading.remainingMs;
+      const same = remote?.pending?.id === state.pending.id && remote.group?.revision === state.group?.revision &&
+        remote.room.status === state.room.status && remote.reading;
+      state.reading.until = remaining == null ? Infinity : Math.min(performance.now() + remaining, same?.until ?? Infinity);
+    }
     if (state.side) {
       const until = performance.now() + state.side.remainingMs;
-      state.side.until = remote?.pending?.id === state.pending.id && remote.side ? Math.min(until, remote.side.until) : until;
+      state.side.until = remote?.pending?.id === state.pending.id && remote.side && remote.group?.revision === state.group?.revision && remote.room.status === state.room.status ? Math.min(until, remote.side.until) : until;
     }
     // The committed next player goes straight to the live dice. Keep the
     // previous question and explanation available from the turn panel.
@@ -340,8 +346,21 @@
     ui.applyOnline(state, !animating && !options.keepPosition && !holdingEvent, selectedDice);
     globalThis.NAClassroomScene?.setRound(state.group?.sceneRound);
     if (state.room.status !== 'active' || !myTurn() || state.pending) $('garage').hidden = true;
-    if (!incoming) sync();
-    if (!animating && !options.deferView) { render(); reconcileView(); showMissedTolls(state); }
+    if (incoming) {
+      // Reconcile the authorized dice before rasterizing the whole board.
+      // Never paint a stale frame over another turn or a running move.
+      reconcileView();
+      showMissedTolls(state);
+      requestAnimationFrame(() => {
+        if (remote === state && !animating && !tollInProgress) render();
+      });
+    } else {
+      const feedback = !state.pending && state.lastAnswer && state.room.status === 'active' &&
+        state.lastAnswer.stage === state.room.stage && dismissedFeedback !== state.lastAnswer.turnId &&
+        viewKey !== state.lastAnswer.turnId + ':feedback' && !heldFeedback;
+      if (!feedback || animating || options.deferView) sync();
+      if (!animating && !options.deferView) { render(); reconcileView(); showMissedTolls(state); }
+    }
     if (newHit && state.room.status === 'active' && !document.hidden) {
       ui.notice(hit.title + '｜' + hit.detail);
       globalThis.NASound?.play('negativeCard', { character: hit.character, key: 'card:' + hit.id });
@@ -359,6 +378,14 @@
     if (failures) return Math.min(2000 * 2 ** (failures - 1), 16000) + random * 500;
     const { room, group, player, pending } = state;
     if (room.status === 'ended') return 15000 + random * 2000;
+    // Until the shared gate opens the actor cannot advance this turn.
+    // Keep one pre-open status check, staggered across groups. A manual
+    // refresh, foregrounding or reconnect still checks immediately.
+    if (room.status === 'active' && group?.activePlayerId === player.id &&
+        state.reading?.remainingMs != null && Number.isFinite(state.reading.until)) {
+      const left = state.reading.until - performance.now();
+      if (left > 6000) return left - 1250 + random * 550;
+    }
     if (room.status !== 'active' || !group?.activePlayerId || group.activePlayerId === player.id) return 4400 + random * 1000;
     const next = group.turnIndex + 1;
     const nextId = group.turnPolicy === 'two-rounds' && next >= group.totalTurns ? null : group.memberIds[next % group.memberIds.length];
@@ -426,7 +453,87 @@
 
   function seatOf(id) { return remote?.group?.members.find(p => p.id === id)?.seat; }
   // Keep the countdown local. No polling or board redraw on a clock tick.
+  // A question starts once on the actor's device, after movement, tolls,
+  // and image loading. A late reply must never replace another question.
+  async function refreshAfterReadingConflict(token) {
+    try {
+      const result=await api('/api/student/state');
+      if (credential?.token===token) applyState(result.state);
+    } catch { connected=false; }
+  }
+  async function startReading() {
+    const {pending,reading}=remote, owner=credential;
+    if (readingRequest?.turn===pending.id || !mayAct() || document.hidden) return;
+    const task=readingRequest={turn:pending.id};
+    const current=()=>owner===credential && remote?.pending?.id===pending.id &&
+      remote.pending.questionRevision===pending.questionRevision && remote.reading?.remainingMs===null &&
+      remote.room.status==='active' && displayedQuestionTurnId===pending.id;
+    try {
+      const photos=Array.from($('qimages').querySelectorAll('img'));
+      if (photos.length) await Promise.race([Promise.all(photos.map(im=>im.decode?.().catch(()=>{}))),wait(2500)]);
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      if (!current() || !mayAct() || document.hidden) return;
+      const body={requestId:uuid(),index:reading.index,groupIndex:reading.groupIndex,
+        turnId:pending.id,questionRevision:pending.questionRevision};
+      const result=await api('/api/student/reading',{body});
+      if (current() && applyState(result.state)) schedulePoll();
+    } catch (err) {
+      if (current()) {
+        ui.notice('正在重新確認閱讀時間…');
+        await wait(1000);
+        if (current()) await refreshState();
+      }
+    } finally {
+      if (readingRequest===task) {
+        readingRequest=null;
+        if (current() && !document.hidden && connected) {
+          clearTimeout(sideTimer);
+          sideTimer=setTimeout(()=>{ if (current()) paintReading(); },1500);
+        }
+      }
+    }
+  }
+  function paintReading() {
+    clearTimeout(sideTimer);
+    if (!remote?.reading || phase!=='question' || $('overlay').hidden || !connected ||
+        remote.room.status!=='active' || displayedQuestionTurnId!==remote.pending?.id ||
+        displayedQuestionRevision!==remote.pending.questionRevision) return;
+    const {reading,side,pending}=remote, now=performance.now(), main=myTurn();
+    const notice=$('teamQuestionNotice'), opts=$('opts');
+    const starting=reading.remainingMs===null;
+    const left=starting ? 15000 : Math.max(0,reading.until-now);
+    const remaining=side ? Math.max(0,side.until-now) : 0;
+    const attempt=sideAttempt?.id===pending.id ? sideAttempt : null;
+    const chosen=side?.picked ?? attempt?.option;
+    const seconds=Math.ceil((left || remaining)/1000);
+    let mode='locked', message;
+    if (left) {
+      const who=main?'主答':remote.room.sidePlay?'旁答':'閱讀';
+      message=starting ? who+' · 準備閱讀中…' : who+' · 先讀短文，再選答案　'+seconds+' 秒後開放';
+      if (starting && main) void startReading();
+    } else if (main) {
+      mode=answered || mutation ? 'sent' : 'open';
+      message=mode==='sent'?'主答送出中…':'現在可以主答 · 答對 ＋'+remote.room.rules.reward+' 幣 · 點一次就送出';
+    } else if (chosen!=null) {
+      mode='sent';message=side?.picked!=null?'已旁答，等待主答揭曉':attempt.message;
+    } else if (remaining) {
+      mode='open';message='旁答答對 ＋2 幣 · '+seconds+' 秒後截止 · 主答送出即截止';
+    } else {
+      mode='closed';message=side?'旁答時間到，等待主答':'等待主答送出答案';
+    }
+    const enabled=mode==='open' && (main ? mayAct() && !answered : !!side && !mutation);
+    notice.dataset.reading=opts.dataset.reading=mode;
+    notice.style.setProperty('--read-width',(left ? left/15000 : enabled && side ? remaining/5000 : 0)*100+'%');
+    if (notice.textContent!==message) notice.textContent=message;
+    for (const button of opts.children) {
+      if (button.disabled===enabled) button.disabled=!enabled;
+      button.classList.toggle('sideSelected',Number(button.dataset.index)===chosen);
+    }
+    const activeMs=left || (enabled && side ? remaining : 0);
+    if (!starting && activeMs>0) sideTimer=setTimeout(paintReading, Math.max(5,activeMs-(seconds-1)*1000));
+  }
   function paintSide() {
+    if (remote?.reading) return paintReading();
     clearTimeout(sideTimer);
     if (!remote?.side || phase !== 'question' || $('overlay').hidden || !connected ||
         remote.room.status !== 'active' || displayedQuestionTurnId !== remote.pending?.id ||
@@ -448,6 +555,7 @@
     const {side,pending} = remote;
     if (phase !== 'question' || !connected || remote.room.status !== 'active' || pending?.status !== 'question' ||
         displayedQuestionTurnId !== pending.id || displayedQuestionRevision !== pending.questionRevision ||
+        (remote.reading && !(performance.now() >= remote.reading.until)) ||
         side.picked != null || sideAttempt?.id === pending.id || performance.now() >= side.until) return;
     const attempt = sideAttempt = { id: pending.id, option:optionIndex, message:'正在送出旁答…' };
     paintSide();
@@ -569,6 +677,11 @@
     });
     if (remote.pending && !animating) restoreDiceResult(remote.pending);
     ui.setSaveStatus(!connected ? '尚未確認最新進度，請重新連線。' : tokenStorageOK ? '場次進度已同步' : '場次進度已同步；這台裝置無法保留加入憑證，請保留本頁。', !connected || !tokenStorageOK);
+    if ($('teamQuestionNotice').dataset?.reading) {
+      delete $('teamQuestionNotice').dataset.reading;
+      delete $('opts').dataset.reading;
+      clearTimeout(sideTimer);
+    }
     $('teamQuestionNotice').hidden = $('overlay').hidden;
     $('teamQuestionNotice').textContent = turnText();
     $('teamQuestionNotice').classList.toggle('yourTurn', myTurn());
@@ -577,10 +690,11 @@
       const nextTurn = $('feedback').querySelector('.nextTurnFeedback');
       if (nextTurn) nextTurn.textContent = turnText();
       if (phase === 'question') Array.from($('opts').children).forEach(b => {
-        b.disabled = !mayAct() || answered || !displayedQuestionRevision
+        b.disabled = !!remote.reading || !mayAct() || answered || !displayedQuestionRevision
           || (remote.pending?.status === 'revision' && Number(b.dataset.index) === remote.pending.revision?.firstSelectedIndex);
       });
-      if (remote.side) paintSide();
+      if (remote.reading) paintReading();
+      else if (remote.side) paintSide();
       if (phase === 'event' && remote.pending?.status === 'choice') Array.from($('eventChoice').children).forEach(b => { b.disabled = !mayAct(); });
       if (phase === 'ability') {
         $('abilityPanel').setAttribute('aria-busy', String(mutation || animating));
@@ -626,8 +740,12 @@
       const face = faces[index];
       if (!face) return;
       const cube = shell.querySelector('.diceCube'), mover = shell.querySelector('.diceMover');
-      cube.getAnimations().forEach(a => a.cancel());
-      mover.getAnimations().forEach(a => a.cancel());
+      // Only the acting player runs Web Animations. Avoid forced animation
+      // and style flushes on the other seats when showing a shared result.
+      if (pending.playerId === remote.player.id || animating) {
+        cube.getAnimations().forEach(a => a.cancel());
+        mover.getAnimations().forEach(a => a.cancel());
+      }
       const [a, b] = angles[face - 1];
       cube.style.transform = `rotateX(${a}deg) rotateY(${b}deg)`;
       mover.style.transform = 'translate(0,0)';
@@ -722,6 +840,12 @@
   }
   function presentFeedback(answerData, keep = false) {
     const question = answerData.question;
+    // Reuse the question, decoded illustrations and buttons only when
+    // both the turn and its exact content revision are still on screen.
+    const reuse = question && remote.room.sidePlay && phase === 'question' && !$('overlay').hidden &&
+      displayedQuestionTurnId === answerData.turnId && displayedQuestionRevision &&
+      displayedQuestionRevision === answerData.questionRevision && current?.id === question.id &&
+      $('opts').children.length === question.options.length;
     clearDisplayedQuestion();
     if (!question) {
       const missingKey = answerData.turnId + ':feedback:missing';
@@ -736,7 +860,11 @@
       return;
     }
     hideAbilityPrompt();
-    showQuestion(question);
+    if (reuse) {
+      $('eventNotice').textContent = '';
+      $('questionCard').scrollTop = 0;
+      current = question;
+    } else showQuestion(question);
     Array.from($('opts').children).sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index)).forEach(b => {
       b.disabled = true;
       if (Number(b.dataset.index) === answerData.correctIndex) b.classList.add('right');
@@ -984,7 +1112,18 @@
       return;
     }
     if (!mayAct() && !requestRetry) { ui.notice(turnText()); return; }
-    mutation = true; requestRetry = null; sync();
+    mutation = true; requestRetry = null;
+    // The question already locks movement. Lock only its options here so
+    // posting the answer does not wait on another full HUD and roster sync.
+    if (path === '/api/student/answer') {
+      for (const button of $('opts').children) {
+        button.disabled = true;
+        if (remote.reading) button.classList.toggle('mainSelected',Number(button.dataset.index)===fields.optionIndex);
+      }
+      if (remote.reading) paintReading();
+      $('finishClass').disabled = true;
+      $('refreshClass').disabled = true;
+    } else sync();
     const token = credential.token;
     let receivedState = false;
     try {
@@ -1000,10 +1139,15 @@
         connected = false;
         requestRetry = () => mutate(path, fields, onSuccess, requestId);
       }
+      if (error.code === 'reading_locked' && remote.reading) {
+        remote.reading.until=Infinity;
+        await refreshAfterReadingConflict(token);
+      }
       if (error.status === 409 && error.code === 'question_version_mismatch') {
         clearDisplayedQuestion(); viewKey = '';
         ui.notice('題目版本已更新，請重新整理頁面後再作答；本次未計分。');
       } else ui.notice(error.message);
+      if (remote.reading) for (const b of $('opts').children) b.classList.remove('mainSelected');
       answered = false;
     } finally {
       mutation = false; sync();
@@ -1124,6 +1268,7 @@
   };
   answer = function (optionIndex) {
     if (!active()) return base.answer(optionIndex);
+    if (remote.reading && !(performance.now() >= remote.reading.until)) return;
     if (remote.side) return submitSide(optionIndex);
     if (!mayAct() || answered || !['question', 'revision'].includes(remote.pending?.status)) return;
     if (remote.pending.status === 'revision' && optionIndex === remote.pending.revision?.firstSelectedIndex) return;
@@ -1134,7 +1279,7 @@
     }
     const turnId = displayedQuestionTurnId, questionRevision = displayedQuestionRevision;
     const attempt = remote.pending.status === 'revision' ? 2 : 1;
-    answered = true; sync();
+    answered = true;
     const answerTicket = attempt === 1 && remote.answerTicket;
     return mutate('/api/student/answer', { turnId, questionRevision, optionIndex,
       ...(answerTicket ? { answerTicket } : {}), ...(attempt === 2 ? { attempt: 2 } : {}) }, result => {

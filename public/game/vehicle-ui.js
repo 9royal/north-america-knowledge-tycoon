@@ -212,23 +212,29 @@
     document.querySelectorAll('.char').forEach((button, i) => {
       button.disabled = true;
       button.classList.toggle('active', i === character);
-      button.querySelector('img').src = VEHICLE_ART[artKey(i, progress?.vehicle || 'scooter')].file;
+      const img = button.querySelector('img');
+      const file = VEHICLE_ART[artKey(i, progress?.vehicle || 'scooter')].file;
+      if (img.getAttribute?.('src') !== file) img.src = file;
     });
     $('garageButton').disabled = busy || !enabled || saveFailed;
     $('finishClass').disabled = busy || !enabled;
     $('changeIdentity').disabled = !!level;
     $('freePlay').disabled = !!level;
-    const host = $('diceOptions'); host.replaceChildren();
-    for (let n = 1; n <= v.maxDice; n++) {
-      const b = el('button', '', String(n));
-      b.setAttribute('aria-label', `${n} 顆骰子`);
-      b.setAttribute('aria-pressed', String(n === (progress?.diceCount || 1)));
-      b.disabled = busy || !enabled || saveFailed;
-      b.onclick = () => {
-        const changed = engine.setDiceCount(progress, n);
-        if (changed.ok) { checkpoint(changed.state); sync(); }
-      };
-      host.append(b);
+    const host = $('diceOptions');
+    // The online layer binds and enables these same buttons after sync.
+    if (!onlineState || host.children.length !== v.maxDice) {
+      host.replaceChildren();
+      for (let n = 1; n <= v.maxDice; n++) {
+        const b = el('button', '', String(n));
+        b.setAttribute('aria-label', `${n} 顆骰子`);
+        b.setAttribute('aria-pressed', String(n === (progress?.diceCount || 1)));
+        b.disabled = busy || !enabled || saveFailed;
+        b.onclick = () => {
+          const changed = engine.setDiceCount(progress, n);
+          if (changed.ok) { checkpoint(changed.state); sync(); }
+        };
+        host.append(b);
+      }
     }
     renderDice(onlineState?.pending?.faces?.length || progress?.diceCount || 1);
     updateGarageAccess();
@@ -650,6 +656,7 @@
   }
   function drawVehicleArtwork(ctx, ch, vehicle, px, py, lean, height, shadow = true, facing = 1) {
     const key = artKey(ch, vehicle), im = artwork[key], meta = VEHICLE_ART[key];
+    if (im && !im.src && meta?.file) im.src = meta.file;
     if (!im?.complete || !im.naturalWidth) return false;
     const width = height * im.naturalWidth / im.naturalHeight;
     ctx.save();
@@ -663,11 +670,25 @@
     ctx.drawImage(im, -width * meta.anchor[0], -height * meta.anchor[1], width, height);
     ctx.restore(); return true;
   }
-  Object.entries(VEHICLE_ART).forEach(([key, item]) => {
+  // A single frame can finish decoding several vehicles. Only draw the
+  // currently visible set, once, and let movement own its animation frames.
+  let vehicleFrame = 0;
+  function vehicleLoaded(key) {
+    if (!isClass() || vehicleFrame || document.hidden || !$('registration').hidden) return;
+    const members = individualRoom(onlineState) && onlineState.group?.members;
+    if (members ? !members.some(m => artKey(m.character, m.vehicle) === key)
+      : key !== artKey(character, currentVehicle()?.id)) return;
+    vehicleFrame = requestAnimationFrame(() => {
+      vehicleFrame = 0;
+      if (isClass() && !journey && !document.hidden && $('registration').hidden) render();
+    });
+  }
+  Object.entries(VEHICLE_ART).forEach(([key]) => {
     const img = new Image();
     artwork[key] = img;
-    img.onload = () => { if (isClass() && !busy) render(); };
-    img.src = item.file;
+    img.decoding = 'async';
+    img.onload = () => vehicleLoaded(key);
+    // Fetch only the vehicle/character pairs on this board, on first draw.
   });
   window.NAVehicleUI = Object.freeze({
     drawPlayers(ctx, project, boardCoords, motion) {

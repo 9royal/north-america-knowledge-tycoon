@@ -26,7 +26,7 @@ function noPrivateData(value) {
   }
 }
 
-async function fixture(t, { modern = false, edition = modern ? 157 : undefined, count = 2, groupCount = 1, sidePlay = false, economy = true, characters = [], reward = 10, firstLap = false, preexistingLobby = false } = {}) {
+async function fixture(t, { modern = false, edition = modern ? 157 : undefined, count = 2, groupCount = 1, readingSeconds, sidePlay = false, economy = true, characters = [], reward = 10, firstLap = false, preexistingLobby = false } = {}) {
   const DB = await createMigratedD1(fileURLToPath(new URL('../drizzle/', import.meta.url)));
   t.after(() => DB.close());
   let values = [];
@@ -45,7 +45,7 @@ async function fixture(t, { modern = false, edition = modern ? 157 : undefined, 
   const post = (path, body, auth = {}) => api(path, { method: 'POST', body: { requestId: randomUUID(), ...body }, ...auth });
   const room = success(await post('/api/teacher/rooms', {
     title: 'Property API isolated test', classId: 701, groupCount,
-    sidePlay, economyEnabled: economy, ...(edition ? { cardEdition: edition } : {}), rules: { reward, snowmobilePrice: 30, jeepPrice: 60 }
+    readingSeconds, sidePlay, economyEnabled: economy, ...(edition ? { cardEdition: edition } : {}), rules: { reward, snowmobilePrice: 30, jeepPrice: 60 }
   }, { teacher: TEACHER })).room;
   const students = [];
   const join = async i => success(await post(`/api/rooms/${room.code}/join`, { seat: i + 1, character: characters[i] ?? 4 }));
@@ -1338,4 +1338,54 @@ test('a replacement device invalidates the previous waiting credential before an
   // accidentally returns the new device's ciphertext under the old key.
   f.env.turnCache.match=async()=>[...hints.values()][0].clone();
   denied(await f.api(path(before),{token:old.token,watch:before.watch}),401,'invalid_student_token');
+});
+
+test('shared reading starts once after presentation, protects all answer paths and closes on first main answer',async t=>{
+  const {f,state,body,actor,peers:[a,b],side}=await sideRound(t,{readingSeconds:15});
+  const main = extra=>f.post('/api/student/answer',{...body,...extra},{token:actor.token});
+  const ready = who=>f.post('/api/student/reading',{...state.reading,...body},{token:who.token});
+  assert.equal(state.reading.remainingMs,null);
+  assert.equal(state.answerTicket,undefined);
+  f.advance(3300);
+  denied(await main(),409,'reading_locked');
+  denied(await ready(a),409,'reading_changed');
+  const first=success(await ready(actor)).state;
+  assert.equal(first.reading.remainingMs,15000);
+  assert.ok(first.answerTicket);
+  const peer=await f.state(a);
+  assert.equal(peer.side.remainingMs,20000);
+  assert.equal(peer.reading.remainingMs,15000);
+  noPrivateData(peer);
+  const before=await f.stored();
+  f.advance(14999);
+  assert.equal(success(await ready(actor)).state.reading.remainingMs,1);
+  denied(await main(),409,'reading_locked');
+  denied(await main({answerTicket:first.answerTicket}),409,'reading_locked');
+  denied(await side(a),409,'side_closed');
+  assert.deepEqual(await f.stored(),before);
+  f.advance(1);
+  success(await side(a));denied(await side(a),409,'side_closed');
+  const result=success(await main({answerTicket:first.answerTicket}));
+  assert.equal(result.lastAnswer.reward,10);
+  denied(await side(b,{...peer.side,index:(await f.stored()).players.findIndex(p=>p.id===b.state.player.id)}),409,'side_closed');
+  assert.equal((await f.state(a)).player.coins,2);
+  assert.equal(success(await main()).replayed,true);
+  assert.equal((await f.stored()).players.flatMap(x=>x.history).length,1);
+});
+test('reading clock survives pause, reconnect, a 20s side cutoff and a much later main answer',async t=>{
+  const {f,state,body,actor,peers:[a,b],side}=await sideRound(t,{readingSeconds:15});
+  const ready=success(await f.post('/api/student/reading',{...state.reading,...body},{token:actor.token})).state;
+  f.advance(4000);success(await f.action('pause'));f.advance(50000);
+  assert.equal((await f.state(a)).reading.remainingMs,11000);
+  success(await f.action('resume'));
+  denied(await f.post('/api/student/answer',{...body,answerTicket:ready.answerTicket},{token:actor.token}),409,'reading_locked');
+  f.advance(15999); success(await side(a)); f.advance(1); denied(await side(b),409,'side_closed');
+  f.advance(80000);await f.answer(actor,state,false);assert.equal((await f.state(a)).player.coins,2);
+});
+test('main-only rooms use new reading rules only when created with the new teacher settings',async t=>{
+  const {f,state,body,actor,peers:[a]}=await sideRound(t,{sidePlay:false,readingSeconds:15});
+  success(await f.post('/api/student/reading',{...state.reading,...body},{token:actor.token}));
+  assert.equal((await f.state(a)).side,undefined);
+  f.advance(15000);await f.answer(actor,state,false);
+  assert.equal((await sideRound(t)).state.reading,undefined);
 });

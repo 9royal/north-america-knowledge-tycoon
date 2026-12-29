@@ -94,7 +94,6 @@
     island.append(make('div','sceneSnow'),make('div','sceneWindows'));
     layer.append(island,make('div','sceneSeason'),make('div','sceneNight'));
     board.before(layer);
-    label.hidden = true;
     toggle.type='button';
     toggle.onclick=()=>{
       preference=layer.dataset.motion==='full'?'simple':'full';
@@ -125,12 +124,13 @@
       return;
     }
     const cycle = (round-1)%16, season=Math.floor(cycle/4), night=cycle%4>=2;
+    const caption='第 '+round+' 輪 · '+seasons[season]+'季'+(night?'夜晚':'白天');
+    if (!label.hidden && label.textContent === caption) return;
     layer.dataset.season=String(season);
     layer.dataset.light=night?'night':'day';
     label.hidden=false;
     label.dataset.season=String(season);
-    const caption='第 '+round+' 輪 · '+seasons[season]+'季'+(night?'夜晚':'白天');
-    if (label.textContent!==caption) label.textContent=caption;
+    label.textContent=caption;
   }
 
   // One small, static alpha mask from the original island, never from the
@@ -150,12 +150,19 @@
         data[i] = data[i+1] = data[i+2] = 255;
       }
       ctx.putImageData(pixels, 0, 0);
-      const url = 'url(' + mask.toDataURL() + ')';
-      foliage.style.webkitMaskImage = foliage.style.maskImage = url;
-      foliage.hidden = false;
+      // Let the browser encode the original seasonal mask asynchronously.
+      // Keep its URL for this document's lifetime, including bfcache restores.
+      mask.toBlob(blob => {
+        if (!blob) return;
+        const url = 'url(' + URL.createObjectURL(blob) + ')';
+        foliage.style.webkitMaskImage = foliage.style.maskImage = url;
+        foliage.hidden = false;
+      });
     } catch { /* The original seasonal lighting still works without pixel access. */ }
   }
   function drawGround(source,dirty) {
+    // Allocate and animate the scenery only on the first visible paint.
+    if (!layer.isConnected) buildScenery();
     if (dirty || source!==cachedGround) {
       const ctx=ground.getContext('2d');
       ctx.clearRect(0,0,ground.width,ground.height);
@@ -165,9 +172,14 @@
     return true;
   }
   foliage.hidden = true;
-  buildScenery();
+  label.hidden = true;
   const terrainImage = typeof land === 'undefined' ? null : land[0];
-  const prepare = () => prepareFoliage(terrainImage);
+  const prepare = () => {
+    // Pixel extraction and PNG encoding must not block a reconnect or roll.
+    const work = () => prepareFoliage(terrainImage);
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(work, { timeout: 2200 });
+    else setTimeout(work, 450);
+  };
   if (terrainImage?.complete) prepare();
   else terrainImage?.addEventListener('load', prepare, {once:true});
   globalThis.NAClassroomScene=Object.freeze({setRound,drawGround});

@@ -1,4 +1,4 @@
-import { publishTurn, waitForTurn } from './turn-notify.mjs';
+import { publishTurn, waitForTurn, readingCadence } from './turn-notify.mjs';
 import { balancedRandomGroups } from './groups.mjs';
 import { handleRecess, recessTeacherAllowed } from './recess-service.mjs';
 import LEGACY_BANK from './question-bank-v0.10.json' with { type: 'json' };
@@ -167,6 +167,7 @@ async function sideAnswer(db, parts, hash, body, now) {
       AND json_extract(state_json,?7||'.pending.id')=?8
       AND json_extract(state_json,?7||'.pending.stage')=stage
       AND json_extract(state_json,?7||'.pending.status')='question'
+      AND (json_extract(state_json,'$.readingSeconds') IS NULL OR json_extract(state_json,?7||'.pending.opensAt')<=?3)
       AND json_extract(state_json,?7||'.pending.sideUntil')>?3
       AND json_extract(state_json,?7||'.pending.questionRevision')=?9
       AND json_array_length(state_json,'$.questionSnapshots.'||?9||'.options')>?10
@@ -258,7 +259,25 @@ async function commitStudent(db, room, player, now, answer) {
     }
     room.revision = saved.revision; room.updated_at = saved.updated_at; return true;
   }
-  // Heartbeats and legacy unprojected rows keep the full revision guard.
+  // A burst of reconnects must not cause one failed room-wide CAS and
+  // another SELECT per seat. Patch only this authenticated seat's presence.
+  // Keep the original snapshot revision: an unrelated write may have won.
+  if (!answer && room[projection] && room.status === 'active' && room.data.sidePlay && groupIndex >= 0) {
+    const group = room.data.groups[groupIndex];
+    const saved = await db.prepare(`UPDATE classroom_rooms
+      SET state_json=json_set(state_json,?1||'.lastSeen',max(?2,json_extract(state_json,?1||'.lastSeen'))),
+          updated_at=max(updated_at,?2),revision=revision+1
+      WHERE id=?3 AND status='active' AND stage=?4
+        AND json_extract(state_json,?1||'.id')=?5
+        AND json_extract(state_json,?1||'.tokenHash')=?6
+        AND json_extract(state_json,?1||'.groupId')=?7
+        AND json_extract(state_json,?8||'.id')=?7
+        AND json_extract(state_json,?8||'.revision')=?9`)
+      .bind(seatPaths[index],now,room.id,room.stage,player.id,player.tokenHash,group.id,
+        '$.groups['+groupIndex+']',group.revision).run();
+    return changes(saved) === 1;
+  }
+  // Older rooms and unprojected rows keep the full revision guard.
   const playerPath = '$.players[' + index + ']';
   const fields = answer ? '?, json(?), ?, json(?)' : '?, ?';
   const values = answer
@@ -272,7 +291,7 @@ async function commitStudent(db, room, player, now, answer) {
 }
 async function byCode(db, code) { return unpack(await db.prepare('SELECT * FROM classroom_rooms WHERE code = ?').bind(String(code).toUpperCase()).first()); }
 function ownedRoom(room, id) { if (room.teacher_id !== id) fail(403, 'room_forbidden', '你無權管理這個場次。'); }
-function publicRoom(room) { return { id: room.id, code: room.code, title: room.title, classId: room.class_id, capacity: room.capacity, status: room.status, stage: room.stage, revision: room.revision, ...(room.data.sidePlay ? {sidePlay:true} : {}), assetMode: individualAssets(room) ? 'individual' : 'shared', turnPolicy: individualAssets(room) ? 'cyclic-one' : 'two-rounds', abilitiesEnabled: individualAssets(room), economyEnabled: economyEnabled(room), ...(economyEnabled(room) ? { economyRules: economyRules(room) } : {}), ...(firstLapRequired(room) ? { firstLapRequired: true } : {}), ...(newRules(room) ? { cardEdition: room.data.cardEdition } : {}), clientVersion: newRules(room) ? 15 : individualAssets(room) ? economyEnabled(room) ? 14 : 13 : null, turnsPerRound: 1, turnsPerStage: individualAssets(room) ? null : 2, groupCount: room.group_count, requestedGroupCount: room.group_count, actualGroupCount: room.actual_groups ?? room.data.groups.length, rules: clone(room.rules), createdAt: iso(room.created_at), updatedAt: iso(room.updated_at) }; }
+function publicRoom(room) { return { id: room.id, code: room.code, title: room.title, classId: room.class_id, capacity: room.capacity, status: room.status, stage: room.stage, revision: room.revision, ...(room.data.readingSeconds === 15 ? {readingSeconds:15} : {}), ...(room.data.sidePlay ? {sidePlay:true} : {}), assetMode: individualAssets(room) ? 'individual' : 'shared', turnPolicy: individualAssets(room) ? 'cyclic-one' : 'two-rounds', abilitiesEnabled: individualAssets(room), economyEnabled: economyEnabled(room), ...(economyEnabled(room) ? { economyRules: economyRules(room) } : {}), ...(firstLapRequired(room) ? { firstLapRequired: true } : {}), ...(newRules(room) ? { cardEdition: room.data.cardEdition } : {}), clientVersion: newRules(room) ? 15 : individualAssets(room) ? economyEnabled(room) ? 14 : 13 : null, turnsPerRound: 1, turnsPerStage: individualAssets(room) ? null : 2, groupCount: room.group_count, requestedGroupCount: room.group_count, actualGroupCount: room.actual_groups ?? room.data.groups.length, rules: clone(room.rules), createdAt: iso(room.created_at), updatedAt: iso(room.updated_at) }; }
 function activePlayerId(group) {
   if (!group.memberIds.length) return null;
   return group.turnPolicy === 'cyclic-one' || group.turnIndex < group.memberIds.length * 2 ? group.memberIds[group.turnIndex % group.memberIds.length] : null;
@@ -338,13 +357,18 @@ function stateFor(room, player, bank, now) {
   const group = room.data.groups.find(g => g.id === player.groupId);
   const recentTolls = attackRules(room) ? (group?.recentTolls || []).filter(receipt => receipt.payeeId === player.id) : [];
   const pending = group?.pending;
+  const reading = room.data.readingSeconds === 15 && pending?.status === 'question'
+    ? { remainingMs: pending.opensAt == null ? null : Math.max(0, pending.opensAt - (room.data.readPausedAt ?? now)),
+        ...(pending.playerId === player.id && pending.opensAt == null ? {
+          index: room.data.players.indexOf(player), groupIndex: room.data.groups.indexOf(group)
+        } : {}) } : null;
   const side = room.data.sidePlay && pending?.status === 'question' && pending.playerId !== player.id && pending.sideUntil
-    ? { remainingMs: Math.max(0,pending.sideUntil-now), index: room.data.players.indexOf(player),
+    ? { remainingMs: Math.max(0,pending.sideUntil-(room.data.readPausedAt ?? now)), index: room.data.players.indexOf(player),
         groupIndex: room.data.groups.indexOf(group), picked: player.sidePick?.turnId === pending.id ? player.sidePick.option : null }
     : null;
   const sideResult = room.data.sidePlay && player.sidePick && group?.lastAnswer?.turnId === player.sidePick.turnId
     ? { turnId:player.sidePick.turnId, option:player.sidePick.option, reward:player.sidePick.option === group.lastAnswer.correctIndex ? 2 : 0 } : null;
-  return { ...(side ? {side} : {}), ...(sideResult ? {sideResult} : {}), room: publicRoom(room), player: { ...publicPlayer(room, player, now), ...(newRules(room) ? { saleItems:quotes(room,player,group) } : {}) }, group: group ? publicGroup(room, group, now) : null, pending: publicPending(room, group?.pending, bank), lastAnswer: publicAnswer(room, group?.lastAnswer), ...(attackRules(room) && player.lastCardHit ? { lastCardHit: clone(player.lastCardHit) } : {}), ...(recentTolls.length ? { recentTolls: clone(recentTolls) } : {}) };
+  return { ...(reading ? {reading} : {}), ...(side ? {side} : {}), ...(sideResult ? {sideResult} : {}), room: publicRoom(room), player: { ...publicPlayer(room, player, now), ...(newRules(room) ? { saleItems:quotes(room,player,group) } : {}) }, group: group ? publicGroup(room, group, now) : null, pending: publicPending(room, group?.pending, bank), lastAnswer: publicAnswer(room, group?.lastAnswer), ...(attackRules(room) && player.lastCardHit ? { lastCardHit: clone(player.lastCardHit) } : {}), ...(recentTolls.length ? { recentTolls: clone(recentTolls) } : {}) };
 }
 function snapshot(room, now) { const players = room.data.players.map(p => publicPlayer(room, p, now)); return { ok: true, room: publicRoom(room), players, groups: room.data.groups.map(g => publicGroup(room, g, now)), summary: { joined: players.length, capacity: room.capacity, completed: individualAssets(room) ? null : players.filter(p => p.answeredThisStage >= 2).length, participated: players.filter(p => p.answeredThisStage > 0).length, answered: players.reduce((n, p) => n + p.answeredThisStage, 0), correct: players.reduce((n, p) => n + p.correctThisStage, 0), online: players.filter(p => p.online).length } }; }
 function groupingSignature(room) { return `${room.group_count}:` + room.data.players.map(p => p.id).sort().join(','); }
@@ -593,7 +617,7 @@ async function createRoom(request, env, body, ctx) {
   const previous = await env.DB.prepare('SELECT * FROM classroom_rooms WHERE teacher_id = ? AND create_request_id = ?').bind(owner, body.requestId).first();
   if (previous) { if (previous.create_fingerprint !== stamp) fail(409, 'idempotency_conflict', '同一操作編號不能建立不同場次。'); return json({ ok: true, room: publicRoom(unpack(previous)) }); }
   for (let attempt = 0; attempt < 10; attempt++) {
-    const id = ctx.uuid(), code = roomCode(), time = ctx.now(), state = { ...(body.sidePlay === true ? {sidePlay:true} : {}), ...(capacity > 31 ? {seatLimit: capacity} : {}), assetMode: 'individual', economyEnabled: body.economyEnabled === true, ...(body.economyEnabled && [157, ATTACK_CARD_EDITION].includes(body.cardEdition) ? { cardEdition: body.cardEdition } : {}), players: [], groups: [], teacherMutations: [], groupingSignature: '' };
+    const id = ctx.uuid(), code = roomCode(), time = ctx.now(), state = { ...(body.readingSeconds === 15 ? {readingSeconds:15} : {}), ...(body.sidePlay === true ? {sidePlay:true} : {}), ...(capacity > 31 ? {seatLimit: capacity} : {}), assetMode: 'individual', economyEnabled: body.economyEnabled === true, ...(body.economyEnabled && [157, ATTACK_CARD_EDITION].includes(body.cardEdition) ? { cardEdition: body.cardEdition } : {}), players: [], groups: [], teacherMutations: [], groupingSignature: '' };
     try {
       await env.DB.prepare('INSERT INTO classroom_rooms (id, code, teacher_id, title, class_id, capacity, status, stage, group_count, rules_json, state_json, revision, create_request_id, create_fingerprint, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)').bind(id, code, owner, title, body.classId, Math.min(31, capacity), 'lobby', 1, groupCount, JSON.stringify(rules), JSON.stringify(state), body.requestId, stamp, time, time).run();
       return json({ ok: true, room: publicRoom(await byId(env.DB, id)) }, 201);
@@ -642,6 +666,18 @@ async function roomAction(request, env, id, body, ctx) {
     ownedRoom(room, owner);
     if (replay(room.data.teacherMutations, body, 'room_action', stamp)) return { readonly: true };
     const action = body.action;
+    if (room.data.readingSeconds === 15) {
+      if (action === 'pause') room.data.readPausedAt = ctx.now();
+      if (action === 'resume' && room.data.readPausedAt != null) {
+        const paused = Math.max(0, ctx.now() - room.data.readPausedAt);
+        for (const g of room.data.groups) if (g.pending?.opensAt != null) {
+          g.pending.opensAt += paused;
+          if (g.pending.sideUntil != null) g.pending.sideUntil += paused;
+          g.revision++;
+        }
+        delete room.data.readPausedAt;
+      }
+    }
     if (action === 'shuffle_groups') { if (room.status !== 'lobby') fail(409, 'groups_locked', '開局後組別與輪序已固定。'); if (body.groupCount !== undefined) { if (!integer(body.groupCount, 1, 40)) fail(400, 'invalid_group_count', '組數需為1至40。'); room.group_count = body.groupCount; } regroup(room, ctx); }
     else if (action === 'start') {
       if (room.status !== 'lobby') fail(409, 'invalid_room_status', '只有等待中的場次可以開始。');
@@ -776,6 +812,7 @@ async function receiveUpdate(env,hash,key,hint,parts,match,waitingSince,ctx) {
       state.room.id !== parts.roomId || state.player.id !== parts.playerId ||
       state.room.stage !== Number(match[1]) || state.group.id !== match[2] ||
       state.group.revision <= Number(match[3]) || state.group.revision !== Number(hint.headers.get('X-NA-Delivery'))) return null;
+  if (state.reading?.remainingMs != null) state.reading.remainingMs = Math.max(0,state.reading.remainingMs-age);
   if (state.side) state.side.remainingMs = Math.max(0,state.side.remainingMs-age);
   return addWatch(state,env,hash);
 }
@@ -786,22 +823,25 @@ async function addWatch(state, env, hash) {
   const view = room.stage + ':active:' + group.id + ':' + group.revision;
   const next = group.memberIds[(group.turnIndex + 1) % group.memberIds.length] === player.id;
   const reading = next && ['question','revision'].includes(state.pending?.status);
-  const prefix = Math.floor(Date.now() / 60000) + '.' + ((room.sidePlay ? (privateDelivery(group) ? 6 : 3) : 0) + (reading ? 2 : Number(next)));
+  const longRead = room.sidePlay && privateDelivery(group) && state.reading?.remainingMs >= 13500;
+  const prefix = (longRead ? Date.now() : Math.floor(Date.now() / 60000)) + '.' + (longRead ? 9 : (room.sidePlay ? (privateDelivery(group) ? 6 : 3) : 0) + (reading ? 2 : Number(next)));
   state.watch = prefix + '.' + hex(await mac(env, 'watch:' + hash + ':' + view + ':' + prefix));
   return state;
 }
 async function watchTurn(request, env, hash, view, parts, started, ctx) {
   const match = /^(\d+):active:(g\d+):(\d+)$/.exec(view);
-  const ticket = /^(\d+)\.([0-8])\.([0-9a-f]{64})$/.exec(request.headers.get('X-NA-Watch'));
+  const ticket = /^(\d+)\.([0-9])\.([0-9a-f]{64})$/.exec(request.headers.get('X-NA-Watch'));
   if (!env.turnCache || !match || !ticket) return 'off';
-  const age = Math.floor(Date.now() / 60000) - Number(ticket[1]);
-  if (age < 0 || age > 1) return 'expired';
+  const kind = Number(ticket[2]);
+  const age = (kind === 9 ? Date.now() : Math.floor(Date.now() / 60000)) - Number(ticket[1]);
+  if (age < 0 || age > (kind === 9 ? 60000 : 1)) return 'expired';
   const prefix = ticket[1] + '.' + ticket[2];
   if (ticket[3] !== hex(await mac(env, 'watch:' + hash + ':' + view + ':' + prefix))) return 'expired';
-  const kind = Number(ticket[2]);
   const scope = kind >= 6 ? 'seat:' + hash : kind >= 3 ? 'group:' + parts.roomId : hash;
   const key = await watchKey(request, env, scope, match[1], match[2]);
-  const hint = await waitForTurn(env.turnCache, key, Number(match[3]), kind % 3 === 2 ? 'reading' : kind % 3 === 1, request.signal);
+  const cadence = kind === 9 ? readingCadence(age) : kind >= 6 ? (kind === 6 ? 'peer' : 'successor')
+    : kind % 3 === 2 ? 'reading' : kind % 3 === 1;
+  const hint = await waitForTurn(env.turnCache, key, Number(match[3]), cadence, request.signal);
   if (typeof hint === 'string') return hint;
   if (kind >= 6 && request.headers.get('x-na-classroom-version') === '15') {
     try {
@@ -817,7 +857,7 @@ async function watchTurn(request, env, hash, view, parts, started, ctx) {
 async function attachAnswerTicket(state, env, hash, room, player, ctx) {
   const g = room.data.groups.find(group => group.id === player.groupId);
   const t = g?.pending;
-  if (!attackRules(room) || !individualAssets(room) || room.status !== 'active' ||
+  if (state.reading?.remainingMs === null || !attackRules(room) || !individualAssets(room) || room.status !== 'active' ||
       t?.status !== 'question' || t.playerId !== player.id || activePlayerId(g) !== player.id ||
       t.ability?.id === 'jo' || t.tollReceipt || t.propertyReceipt || !t.questionRevision) return state;
   const { seat, character, coins, totalEarned, correctStreak, abilityReady, abilityTriggers,
@@ -829,7 +869,7 @@ async function attachAnswerTicket(state, env, hash, room, player, ctx) {
     previouslyRewarded: player.rewarded.includes(t.questionId),
     player: { seat, character, coins, totalEarned, correctStreak, abilityReady, abilityTriggers,
       totalAnswered, answeredThisStage, correctTotal, correctThisStage },
-    turn: { id: t.id, stage: t.stage, sequence: t.sequence, questionRevision: t.questionRevision,
+    turn: { id: t.id, stage: t.stage, sequence: t.sequence, questionRevision: t.questionRevision, opensAt: t.opensAt,
       questionId: t.questionId, multiplier: t.multiplier, lapBonus: t.lapBonus, abilityUsed: t.abilityUsed,
       ability: t.ability && {id:t.ability.id, name:t.ability.name} }
   });
@@ -851,6 +891,7 @@ async function submitWithTicket(env, parts, hash, body, stamp, ticket, ctx, bank
   if (!await crypto.subtle.verify('HMAC', key, tag, encoder.encode('answer-v1:' + hash + ':' + payload))) return null;
   const proof = JSON.parse(payload), {player, turn} = proof;
   if (proof.expires <= ctx.now() || turn.id !== body.turnId || turn.questionRevision !== body.questionRevision) return null;
+  if (turn.opensAt > ctx.now()) fail(409,'reading_locked','請先讀完倒數，再送出答案。');
   const question = bank.find(q => q.id === turn.questionId);
   if (!question || !integer(body.optionIndex, 0, question.options.length - 1) ||
       await digest(JSON.stringify(question)) !== turn.questionRevision) return null;
@@ -894,6 +935,7 @@ async function submitWithTicket(env, parts, hash, body, stamp, ticket, ctx, bank
       AND json_extract(state_json, ?2 || '.pending.status') = 'question'
       AND json_extract(state_json, ?2 || '.pending.id') = ?15
       AND json_extract(state_json, ?2 || '.pending.questionRevision') = ?16
+      AND (json_extract(state_json,'$.readingSeconds') IS NULL OR json_extract(state_json,?2||'.pending.opensAt')<=?4)
     RETURNING id, code, title, class_id, capacity, status, stage, group_count, rules_json,
       revision, created_at, updated_at, ${pruneSQL} AS state_json`)
     .bind(seatPath, groupPath, JSON.stringify(scores), now, JSON.stringify(history), JSON.stringify(entries[0]),
@@ -904,6 +946,45 @@ async function submitWithTicket(env, parts, hash, body, stamp, ticket, ctx, bank
   room[projection] = true;
   room.data.questionSnapshots = { [turn.questionRevision]: question };
   return {room, result:{playerId:player.id, answer}};
+}
+// Start one shared clock after the actor has displayed the question. No
+// timer tick writes to D1. The atomic guard makes reopens and retries safe.
+async function beginReading(db, parts, hash, body, now) {
+  const {index,groupIndex,turnId,questionRevision:rev}=body;
+  if (!integer(index,0,39) || !integer(groupIndex,0,39) || !UUID.test(turnId) ||
+      typeof rev !== 'string' || !/^[a-f0-9]{64}$/.test(rev))
+    fail(400,'reading_invalid','題目資料不完整。');
+  const row=await db.prepare(`UPDATE classroom_rooms SET
+    state_json=json_set(state_json,
+      ?2||'.pending.opensAt',?3+15000,
+      ?2||'.pending.sideUntil',CASE WHEN json_extract(state_json,'$.sidePlay')=1 THEN ?3+20000 ELSE NULL END,
+      ?2||'.revision',json_extract(state_json,?2||'.revision')+1),
+    revision=revision+1, updated_at=max(updated_at,?3)
+    WHERE id=?4 AND status='active' AND json_extract(state_json,'$.readingSeconds')=15
+      AND json_extract(state_json,?1||'.id')=?5 AND json_extract(state_json,?1||'.tokenHash')=?6
+      AND json_extract(state_json,?1||'.groupId')=json_extract(state_json,?2||'.id')
+      AND json_extract(state_json,?2||'.pending.playerId')=?5
+      AND json_extract(state_json,?2||'.pending.id')=?7 AND json_extract(state_json,?2||'.pending.stage')=stage
+      AND json_extract(state_json,?2||'.pending.questionRevision')=?8
+      AND json_extract(state_json,?2||'.pending.status')='question'
+      AND json_extract(state_json,?2||'.pending.opensAt') IS NULL
+    RETURNING ${dashboardFields},
+      json_extract(state_json,'$.questionSnapshots.'||?8) AS current_q,
+      json_extract(state_json,'$.questionSnapshots.'||json_extract(state_json,?2||'.lastAnswer.questionRevision')) AS last_q`)
+    .bind(seatPaths[index],'$.groups['+groupIndex+']',now,parts.roomId,parts.playerId,hash,turnId,rev).first();
+  if (!row) {
+    const room = await studentRoom(db,parts.roomId,parts.playerId);
+    const player = authenticatePlayer(room,parts,hash);
+    const turn = room.data.groups.find(g=>g.id===player.groupId)?.pending;
+    if (turn?.id !== turnId || turn.playerId !== player.id || turn.questionRevision !== rev || turn.opensAt == null)
+      fail(409,'reading_changed','目前題目已變更，請重新確認進度。');
+    return {room,result:{playerId:player.id,replayed:true}};
+  }
+  const room=unpack(row), group=room.data.groups[groupIndex];
+  room[projection]=true;
+  room.data.questionSnapshots={ [rev]:JSON.parse(row.current_q) };
+  if (row.last_q) room.data.questionSnapshots[group.lastAnswer.questionRevision]=JSON.parse(row.last_q);
+  return {room,result:{playerId:parts.playerId}};
 }
 async function studentRequest(request, env, action, body, ctx, bank, knownView = null) {
   const started = ctx.now();
@@ -928,7 +1009,12 @@ async function studentRequest(request, env, action, body, ctx, bank, knownView =
     // exactly like a signal, without a heartbeat on the critical path.
     const incoming = wake === 'timeout' && room.status === 'active' && group &&
       activePlayerId(group) === player.id && knownView !== `${room.stage}:active:${group.id}:${group.revision}`;
-    const heartbeatMs = wake === 'timeout' ? 45000 + (player.seat % 6) * 3000 : 30000;
+    // A class returning from sleep can drop all watch tickets at once.
+    // A plain refresh still reads the current turn immediately. Give these
+    // seats the same staggered presence writes as ordinary watch renewals.
+    const staggerPresence = wake === 'timeout' ||
+      (wake === 'off' && room.status === 'active' && room.data.sidePlay && group);
+    const heartbeatMs = staggerPresence ? 45000 + (player.seat % 6) * 3000 : 30000;
     if (room.status !== 'ended' && wake !== 'signal' && !incoming && elapsed >= heartbeatMs) {
       player.lastSeen = ctx.now();
       if (!await commitStudent(env.DB, room, player, ctx.now(), false)) {
@@ -956,7 +1042,8 @@ async function studentRequest(request, env, action, body, ctx, bank, knownView =
   const stamp = await signature(action, body);
   const fast = ticket && request.headers.get('x-na-classroom-version') === '15'
     ? await submitWithTicket(env, parts, hash, body, stamp, ticket, ctx, bank) : null;
-  const output = fast || await transact(env.DB, parts.roomId, ctx, async room => {
+  const output = action === 'reading' ? await beginReading(env.DB,parts,hash,body,ctx.now())
+    : fast || await transact(env.DB, parts.roomId, ctx, async room => {
     const player = authenticatePlayer(room, parts, hash);
     requireClassroomClient(request, room);
     if (replay(player.mutations, body, action, stamp)) { const previous = action === 'answer' ? player.history.find(a => a.turnId === body.turnId) : null; return { readonly: true, replayed: true, playerId: player.id, answer: previous?.completed === false ? null : previous?.answer, transaction: player.mutations.find(entry => entry.id === body.requestId)?.transaction || null }; }
@@ -1039,6 +1126,9 @@ async function studentRequest(request, env, action, body, ctx, bank, knownView =
       if (pending.status === 'property') fail(409, 'property_required', '請先確認土地操作或略過，再開始閱讀挑戰。');
       if (!['question', 'revision'].includes(pending.status)) fail(409, 'destination_required', '請先完成移動能力及目的地選擇。');
       if (body.questionRevision !== questionRevision(pending)) fail(409, 'question_version_mismatch', '題目版本已更新，請重新整理頁面後再作答；本次尚未計分。');
+      if (pending.status === 'question' && room.data.readingSeconds === 15 &&
+          (pending.opensAt == null || pending.opensAt > ctx.now()))
+        fail(409,'reading_locked','請等待閱讀倒數結束。若看不到倒數，請重新整理頁面。');
       const question = storedQuestion(room, pending);
       if (!integer(body.optionIndex, 0, question.options.length - 1)) fail(400, 'invalid_option', '作答選項不正確。');
       if (pending.status === 'revision') {
@@ -1096,7 +1186,7 @@ async function studentRequest(request, env, action, body, ctx, bank, knownView =
         amount: cost, coinsAfter: assets.coins, at: iso(ctx.now())
       };
     } else fail(404, 'not_found', '找不到這個API。');
-    if (room.data.sidePlay && group.pending?.status === 'question' && !group.pending.sideUntil)
+    if (!room.data.readingSeconds && room.data.sidePlay && group.pending?.status === 'question' && !group.pending.sideUntil)
       group.pending.sideUntil = ctx.now() + 20000;
     player.lastSeen = ctx.now(); remember(player.mutations, body, action, stamp, ctx.now(), completedTransaction); return { playerId: player.id, answer: completedAnswer, transaction: completedTransaction };
   }, parts.playerId);
@@ -1109,7 +1199,7 @@ async function studentRequest(request, env, action, body, ctx, bank, knownView =
   if (action === 'answer') result.lastAnswer = publicAnswer(output.room, output.result.answer);
   const group = result.state.group;
   if (result.state.room.sidePlay && env.turnCache && env.waitUntil && !result.replayed &&
-      group?.memberIds.length > 1 && (action === 'answer' || result.state.pending?.status === 'question')) {
+      group?.memberIds.length > 1 && (action === 'answer' || (result.state.pending?.status === 'question' && result.state.reading?.remainingMs !== null))) {
     env.waitUntil(sendUpdates(request, env, output.room, player, group, bank, started, ctx).catch(() => {}));
   } else if (env.turnCache && env.waitUntil && result.lastAnswer && !result.replayed && !result.state.pending &&
       group?.turnPolicy === 'cyclic-one' && group.activePlayerId !== player.id) {
@@ -1166,7 +1256,7 @@ export async function handleApi(request, env, bank, options = {}) {
     if (path === '/api/teacher/rooms' && method === 'GET') { const result = await env.DB.prepare(`SELECT id, code, title, class_id, capacity, status, stage, group_count, rules_json,
       revision, created_at, updated_at, json_array_length(state_json, '$.groups') AS actual_groups,
       json_object('players',json('[]'),'groups',json('[]'),'assetMode',json_extract(state_json,'$.assetMode'),
-        'sidePlay',json_extract(state_json,'$.sidePlay'),'seatLimit',json_extract(state_json,'$.seatLimit'),'cardEdition',json_extract(state_json,'$.cardEdition'),
+        'readingSeconds',json_extract(state_json,'$.readingSeconds'),'sidePlay',json_extract(state_json,'$.sidePlay'),'seatLimit',json_extract(state_json,'$.seatLimit'),'cardEdition',json_extract(state_json,'$.cardEdition'),
         'economyEnabled',json(CASE WHEN json_extract(state_json,'$.economyEnabled') THEN 'true' ELSE 'false' END),
         'firstLapRequired',json(CASE WHEN json_extract(state_json,'$.firstLapRequired') THEN 'true' ELSE 'false' END)) AS state_json
       FROM classroom_rooms WHERE teacher_id = ? ORDER BY created_at DESC`).bind(teacherId(request)).all(); return json({ ok: true, rooms: rows(result).map(row => publicRoom(unpack(row))) }); }
@@ -1179,7 +1269,7 @@ export async function handleApi(request, env, bank, options = {}) {
     if ((match = path.match(/^\/api\/teacher\/rooms\/([^/]+)\/export$/)) && method === 'GET') { const room = await byId(env.DB, match[1]); ownedRoom(room, teacherId(request)); return exportCsv(room, bank); }
     if ((match = path.match(/^\/api\/rooms\/([^/]+)\/info$/)) && method === 'GET') { const room = await byCode(env.DB, match[1]); return json({ ok: true, room: publicRoom(room), joined: room.data.players.length }); }
     if ((match = path.match(/^\/api\/rooms\/([^/]+)\/join$/)) && method === 'POST') return await joinRoom(request, env, match[1], body, ctx, bank);
-    if ((match = path.match(/^\/api\/student\/(state|roll|destination|ability|answer|side|vehicle|property|sell)$/)) && ((match[1] === 'state' && method === 'GET') || (match[1] !== 'state' && method === 'POST'))) return await studentRequest(request, env, match[1], body, ctx, bank, url.searchParams.get('view'));
+    if ((match = path.match(/^\/api\/student\/(state|roll|destination|ability|answer|side|reading|vehicle|property|sell)$/)) && ((match[1] === 'state' && method === 'GET') || (match[1] !== 'state' && method === 'POST'))) return await studentRequest(request, env, match[1], body, ctx, bank, url.searchParams.get('view'));
     fail(404, 'not_found', '找不到這個API。');
   } catch (error) {
     if (error instanceof ApiError) return json({ ok: false, error: { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) } }, error.status);

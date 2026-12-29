@@ -64,9 +64,33 @@ function terrain(){
  const im=land[0]; if(im.complete&&im.naturalWidth){let w=820,h=w*im.naturalHeight/im.naturalWidth;g.drawImage(im,640-w/2,568-h,w,h)}
  ground.getContext('2d').drawImage(c,0,0);groundReady=true;
 }
-function render(x=coords[pos][0]+.5,y=coords[pos][1]+.5,hop=0){const dirty=!groundReady;if(dirty)terrain();g.clearRect(0,0,1280,720);if(!globalThis.NAClassroomScene?.drawGround(ground,dirty))g.drawImage(ground,0,0);
 const tiles=coords.map((a,i)=>({x:a[0],y:a[1],i})).sort((a,b)=>a.x+a.y-b.x-b.y);
+let cachedTilePosition=-1;
+function paintTiles(){
 for(const t of tiles){let special=[5,21].includes(t.i)?'chance':[13,29].includes(t.i)?'fate':[0,8,16,24].includes(t.i)?'corner':'';let active=t.i===pos;const z=active?9:4;const fill=special==='chance'?'#ec8137':special==='fate'?'#3d8bc4':special==='corner'?'#4e9566':'#ffe9be';block(t.x+.025,t.y+.025,.95,.95,z,-5,fill,'#b78652','#966638');let [px,py]=P(t.x+.5,t.y+.5,z);if(active){poly([P(t.x+.05,t.y+.05,z+.3),P(t.x+.95,t.y+.05,z+.3),P(t.x+.95,t.y+.95,z+.3),P(t.x+.05,t.y+.95,z+.3)],'rgba(255,220,57,.28)','#fff455',3)}const col=special?'#ffffff':'#493929';text(t.i===0?'GO':String(t.i).padStart(2,'0'),px,py-11,12,col,800);text(names[t.i],px,py+7,names[t.i].length>4?12:14,col,800)}
+}
+function render(x=coords[pos][0]+.5,y=coords[pos][1]+.5,hop=0){
+ // Registration is an opaque full-screen surface. All entry points render
+ // after dismissing it. Avoid painting hidden canvases during sign-in.
+ if(!$('registration').hidden)return;
+ const dirty=!groundReady;
+ if(dirty)terrain();
+ g.clearRect(0,0,1280,720);
+ const layered=globalThis.NAClassroomScene?.drawGround(ground,dirty);
+ if(!layered){
+  g.drawImage(ground,0,0);
+  paintTiles();
+ }else if(!dirty && cachedTilePosition===pos){
+  g.drawImage(ground,0,0);
+ }else{
+  // The scenery layer has already copied the terrain. Reuse its staging
+  // canvas for the tile ring only. Property, seat and pawn art stays live.
+  paintTiles();
+  const ring=ground.getContext('2d');
+  ring.clearRect(0,0,1280,720);
+  ring.drawImage(c,0,0);
+  cachedTilePosition=pos;
+ }
 if(window.NAVehicleUI?.drawPlayers(g,P,coords,{x,y,hop}))return;const [px,py]=P(x,y,10);if(window.NAVehicleUI?.drawVehicle(g,character,px,py,hop))return;g.fillStyle='rgba(30,48,24,.25)';g.beginPath();g.ellipse(px,py+2,23*(1-hop/100),9*(1-hop/100),0,0,Math.PI*2);g.fill();const im=imgs[character][dir];if(im.complete&&im.naturalWidth){let h=69,w=h*im.width/im.height;g.save();g.translate(px,py-hop);g.fillStyle=colors[character];g.beginPath();g.ellipse(0,1,25,12,0,0,Math.PI*2);g.fill();g.strokeStyle='rgba(55,49,34,.5)';g.lineWidth=1.4;g.stroke();g.fillStyle='rgba(255,255,255,.23)';g.beginPath();g.ellipse(0,-4,23,8,0,0,Math.PI*2);g.fill();g.drawImage(im,-w/2,-h-3,w,h);g.restore()}}
 chars.forEach((n,i)=>{let b=document.createElement('button');b.className='char'+(i===0?' active':'');b.innerHTML=`<img src="${ASSETS.sprites[i][1]}" alt=""><span>${n}</span>`;b.onclick=()=>{if(busy||round)return;character=i;document.querySelectorAll('.char').forEach((x,j)=>x.classList.toggle('active',j===i));render();globalThis.NACharacterVoice?.select(i)};$('chars').appendChild(b)});
 const pips=[[[50,50]],[[25,25],[75,75]],[[25,25],[50,50],[75,75]],[[25,25],[75,25],[25,75],[75,75]],[[25,25],[75,25],[50,50],[25,75],[75,75]],[[25,23],[75,23],[25,50],[75,50],[25,77],[75,77]]];const transforms=['translateZ(33px)','rotateX(90deg) translateZ(33px)','rotateY(90deg) translateZ(33px)','rotateY(-90deg) translateZ(33px)','rotateX(-90deg) translateZ(33px)','rotateY(180deg) translateZ(33px)'];const angles=[[0,0],[-90,0],[0,-90],[0,90],[90,0],[0,180]];

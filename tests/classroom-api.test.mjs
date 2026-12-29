@@ -1355,3 +1355,67 @@ test('late seats fill smallest groups and only open missing requested groups, wi
   ok(await f.action(room,'end'));
   denied(await f.post('/api/rooms/'+room.code+'/join',{seat:6,character:0}),[409],'room_started');
 });
+
+test('side play reconnect burst patches only authenticated presence, without a second room read', async t => {
+  const f = await fixture(t);
+  const room = await f.room({capacity:40,groupCount:2,economyEnabled:true,cardEdition:158,sidePlay:true});
+  const players = [];
+  for (let seat=1; seat<=8; seat++) {
+    const join = await f.post('/api/rooms/'+room.code+'/join',{seat,character:seat%6},{clientVersion:15});
+    players.push(ok(join));
+  }
+  ok(await f.action(room,'start'));
+  const before = await storedState(f,room);
+  f.advance(62000);
+  const counts = {reads:0,writes:0};
+  f.env.DB = {prepare(sql) {
+    if (sql.startsWith('SELECT')) counts.reads++;
+    if (sql.startsWith('UPDATE')) counts.writes++;
+    return f.DB.prepare(sql);
+  }};
+  const replies = await Promise.all(players.map(p=>f.api('/api/student/state',{clientVersion:15,token:p.token})));
+  replies.forEach(r=>ok(r));
+  assert.equal(counts.reads,8);
+  assert.equal(counts.writes,8);
+  for (const p of before.players) p.lastSeen+=62000;
+  assert.deepEqual(await storedState(f,room),before);
+});
+
+test('a class waking together still gets current turns without 40 simultaneous presence writes', async t => {
+  const f = await fixture(t);
+  const room = await f.room({capacity:40, groupCount:10, economyEnabled:true, cardEdition:158, sidePlay:true});
+  const players = [];
+  for (let seat=1;seat<=40;seat++) {
+    players.push(ok(await f.post('/api/rooms/'+room.code+'/join',{seat,character:seat%6},{clientVersion:15})));
+  }
+  ok(await f.action(room,'start'));
+  const before = await storedState(f,room);
+  let reads=0, writes=0;
+  f.env.DB = {prepare(sql) {
+    if (sql.startsWith('SELECT')) reads++;
+    if (sql.startsWith('UPDATE')) writes++;
+    return f.DB.prepare(sql);
+  }};
+  const refresh = async () => {
+    const replies = await Promise.all(players.map(p=>f.api('/api/student/state',{clientVersion:15,token:p.token})));
+    for (const [i,reply] of replies.entries()) {
+      const state=ok(reply).state;
+      assert.equal(state.player.seat,i+1);
+      assert.ok(state.group.activePlayerId);
+    }
+  };
+  f.advance(35000);
+  await refresh();
+  assert.equal(reads,40);
+  assert.equal(writes,0);
+  assert.deepEqual(await storedState(f,room),before);
+  f.advance(10000);
+  await refresh();
+  assert.equal(writes,6);
+  f.advance(16000);
+  await refresh();
+  assert.equal(writes,40);
+  const after = await storedState(f,room);
+  for (const p of before.players) p.lastSeen+=p.seat%6===0?45000:61000;
+  assert.deepEqual(after,before);
+});

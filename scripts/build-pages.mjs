@@ -3,6 +3,8 @@
 // import/export forms instead of guessing. Does not bundle environment values.
 import { readFile, writeFile, cp, mkdir, rm } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
+import { Script } from 'node:vm';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 const ROOT=fileURLToPath(new URL('../',import.meta.url));
 const graph=[
@@ -48,5 +50,31 @@ const out=resolve(ROOT,'dist-pages');
 await rm(out,{recursive:true,force:true});
 await mkdir(out,{recursive:true});
 await cp(resolve(ROOT,'public'),out,{recursive:true});
+// Avoid dozens of competing requests on a class change. Preserve classic
+// script boundaries around the bank, global game functions and networking.
+// Keep the individual files for older pages, offline use and teacher tools.
+const game = resolve(out,'game');
+let page = await readFile(resolve(game,'index.html'),'utf8');
+async function packGame(name, pattern, type) {
+  const section = page.match(pattern)?.[0];
+  if (!section) throw Error('Missing game entry section: '+name);
+  const tags = type==='js' ? /<script src="([\w.-]+\.js)\?[^"]*"><\/script>/g :
+    /<link rel="stylesheet" href="([\w.-]+\.css)\?[^"]*">/g;
+  if (section.replace(tags,'').trim()) throw Error('Unexpected markup in '+name);
+  const paths = [...section.matchAll(tags)].map(m=>m[1]);
+  const sources = await Promise.all(paths.map(file=>readFile(resolve(game,file),'utf8')));
+  const code = sources.join(type==='js' ? '\n;\n' : '\n');
+  if (type==='js') new Script(code,{filename:name});
+  const tag = createHash('sha256').update(code).digest('hex').slice(0,12);
+  await writeFile(resolve(game,name),code);
+  const url=name+'?v='+tag;
+  page=page.replace(section,type==='js' ? '<script src="'+url+'"></script>' :
+    '<link rel="stylesheet" href="'+url+'">');
+}
+await packGame('game-styles.css', /<link rel="stylesheet" href="legacy\.css\?[^]*?classroom-stage\.css\?[^"]*">/,'css');
+await packGame('game-core.js', /<script src="game-audio\.js\?[^]*?recess-sync\.js\?[^"]*"><\/script>/,'js');
+await packGame('game-board.js', /<script src="vehicle-art\.js\?[^]*?toll-animation\.js\?[^"]*"><\/script>/,'js');
+await packGame('game-panels.js', /<script src="recess-game\.js\?[^]*?classroom-stage\.js\?[^"]*"><\/script>/,'js');
+await writeFile(resolve(game,'index.html'),page);
 await writeFile(resolve(out,'_worker.js'),worker,'utf8');
 console.log('Built Pages Advanced Mode output: dist-pages/ ('+Buffer.byteLength(worker)+' bytes Worker source)');

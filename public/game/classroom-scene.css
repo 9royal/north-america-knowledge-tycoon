@@ -93,6 +93,9 @@
   to { transform:translate(-8%,-15%) scale(1.15); opacity:0; }
 }
 [data-motion="simple"] :is(.scenePatch,.sceneCurrent,.sceneRipple) { display:none; }
+/* Pause only scenery obscured by a full-screen question or feedback.
+   The dice, turn state, movement, sounds and answer timer remain live. */
+body.onlineClassroom:has(#overlay:not([hidden])) .classroomScenery *,
 [data-hidden-document="true"] * { animation-play-state:paused!important; }
 @media (prefers-reduced-motion:reduce) {
   .sceneSeason,.sceneNight,.sceneSnow,.sceneWindows,.sceneFoliage { transition:none; }

@@ -179,3 +179,39 @@ test('side answers lock on the first tap, use the original option and expire loc
   assert.deepEqual(calls,[['/api/student/side',1]]);
   assert.ok(opts.every(x=>x.disabled));assert.match(dom.teamQuestionNotice.textContent,/已旁答/);
 });
+
+test('the main and side buttons share a 15 s opening time and a first tap freezes all choices', async () => {
+  for (const main of [true,false]) {
+    let now=0, tick;
+    const calls=[], opts=[0,1].map(index=>({dataset:{index},classList:{toggle(){}},disabled:false}));
+    const dom={opts:{children:opts,dataset:{}},overlay:{hidden:false},teamQuestionNotice:{dataset:{},style:{setProperty(){}}}};
+    const remote={room:{status:'active',sidePlay:true,rules:{reward:10}},pending:pending('v1'),
+      reading:{remainingMs:15000,until:15000},side:main?null:{until:20000,index:3,groupIndex:0,picked:null}};
+    const context={remote,$:id=>dom[id],phase:'question',connected:true,answered:false,mutation:false,
+      displayedQuestionTurnId:remote.pending.id,displayedQuestionRevision:remote.pending.questionRevision,
+      myTurn:()=>main,mayAct:()=>main,performance:{now:()=>now},setTimeout:f=>{tick=f},clearTimeout:()=>{},
+      uuid:()=> 'id',api:async(path,req)=>calls.push([path,req.body.optionIndex])};
+    vm.runInNewContext('let sideTimer,sideAttempt;'+section('  function paintReading()', '  function turnText()'),context);
+    context.paintReading();
+    assert.match(dom.teamQuestionNotice.textContent,/15 秒後開放/);
+    now=14999; tick();
+    assert.equal(dom.opts.dataset.reading,'locked');
+    assert.ok(opts.every(x=>x.disabled));
+    if (!main) await context.submitSide(0);
+    assert.equal(calls.length,0);
+    now=15000; tick();
+    assert.equal(dom.opts.dataset.reading,'open');
+    assert.ok(opts.every(x=>!x.disabled));
+    if (main) {
+      now=24000; context.paintReading();
+      assert.ok(opts.every(x=>!x.disabled));
+      context.mutation=true; context.paintReading();
+    } else {
+      assert.match(dom.teamQuestionNotice.textContent,/5 秒後截止/);
+      await Promise.all([context.submitSide(1),context.submitSide(0)]);
+      assert.deepEqual(calls,[['/api/student/side',1]]);
+    }
+    assert.equal(dom.opts.dataset.reading,'sent');
+    assert.ok(opts.every(x=>x.disabled));
+  }
+});

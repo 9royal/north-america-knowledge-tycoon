@@ -106,3 +106,15 @@ test('only one wait is in flight, hiding cancels it, and a late response cannot 
   await context.refreshState({background:true});
   assert.ok(context.delays[0] >= 700);
 });
+
+test('the active reader staggers one pre-open check and resumes ordinary polling after unlock', () => {
+  const {context}=harness();
+  let now=0;
+  context.performance={now:()=>now};
+  const state={...context.remote,player:{id:'first'},reading:{remainingMs:15000,until:15000}};
+  assert.equal(context.pollDelay(state,0,0),13750);
+  assert.equal(context.pollDelay(state,0,1),14300);
+  assert.equal(context.pollDelay(state,1,0),2000);
+  now=15000;
+  assert.equal(context.pollDelay(state,0,0),4400);
+});

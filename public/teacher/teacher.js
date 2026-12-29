@@ -187,7 +187,7 @@
     $('nextStage').textContent = individual ? '開始新段落' : '開啟下一局';
     $('nextStage').title = individual ? '重設本段計數，各組從原輪序第 1 位開始；保留個人資產。平常輪流會自動繼續，不需按此按鈕。' : '重設每人兩次配額，保留小組資產。';
     $('joinUrl').value = new URL('/game/index.html?room=' + encodeURIComponent(room.code || ''), location.origin).href;
-    const rules = room.rules || {}; $('roomRules').textContent = (room.sidePlay ? '旁答 2 幣（20 秒內，主答送出即截止） · ' : '') + (individual ? '個人答對獲得 ' : '答對為本組獲得 ') + number(rules.reward) + ' 幣 · 雪地摩托車 ' + number(rules.snowmobilePrice) + ' 幣 · 吉普車 ' + number(rules.jeepPrice) + ' 幣';
+    const rules = room.rules || {}; $('roomRules').textContent = (room.readingSeconds === 15 ? (room.sidePlay ? '閱讀 15 秒後同步開放 · 旁答 2 幣，最多 5 秒，主答送出即截止 · ' : '先閱讀 15 秒 · ') : room.sidePlay ? '旁答 2 幣（20 秒內，主答送出即截止） · ' : '') + (individual ? '個人答對獲得 ' : '答對為本組獲得 ') + number(rules.reward) + ' 幣 · 雪地摩托車 ' + number(rules.snowmobilePrice) + ' 幣 · 吉普車 ' + number(rules.jeepPrice) + ' 幣';
     const help = individual
       ? { lobby: '請先讓全班報到並確認分組。每人保留自己的角色、位置、遊戲幣與載具；開局後仍可加入，原有組員的輪序不變。', active: '各組同時進行。當值者擲骰並答一題後換下一位，輪完自動接下一輪，直到教師暫停或結束；不需為每一輪開新段落。', paused: '目前已暫停。學生暫時不能擲骰、作答或換車；繼續遊戲後從原當值者接續。', ended: '這個場次已結束，不能再擲骰或開始新段落，仍可查看及匯出紀錄。' }
       : { lobby: '舊版合作場次：請確認分組，開局後名單、輪序與共用角色固定。使用個人載具規則請建立新場次。', active: '舊版合作場次：每位組員依序完成兩輪，每人每局 2 次；同組共用角色、遊戲幣與載具。', paused: '舊版合作場次已暫停，繼續遊戲後依原規則接續。', ended: '這個舊版合作場次已結束，仍可查看及匯出紀錄。' };
@@ -305,7 +305,7 @@
     event.preventDefault(); if (state.busy || !state.connected) return; $('createError').hidden = true;
     const rules = { reward: $('sidePlay').checked ? 10 : Number($('reward').value), snowmobilePrice: Number($('snowmobilePrice').value), jeepPrice: Number($('jeepPrice').value) };
     if (rules.snowmobilePrice < rules.reward || rules.jeepPrice < rules.snowmobilePrice) { $('createError').textContent = '雪地摩托車價格不得低於答對獎金，吉普車價格不得低於雪地摩托車。'; $('createError').hidden = false; return; }
-    const body = { title: $('roomTitle').value.trim(), classId: selectedClassId(), capacity: capacity(), groupCount: Number($('createGroupCount').value), economyEnabled: true, cardEdition: 158, sidePlay: $('sidePlay').checked, rules };
+    const body = { title: $('roomTitle').value.trim(), classId: selectedClassId(), capacity: capacity(), groupCount: Number($('createGroupCount').value), economyEnabled: true, cardEdition: 158, readingSeconds: 15, sidePlay: $('sidePlay').checked, rules };
     if (!body.title) { $('roomTitle').focus(); return; }
     const fingerprint = JSON.stringify(body); if (!createAttempt || createAttempt.fingerprint !== fingerprint) createAttempt = { fingerprint, body: { ...body, requestId: uuid() } };
     state.busy = true; updateControls();
